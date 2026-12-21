@@ -45,11 +45,11 @@ export default function Header() {
           <div className="flex items-center gap-5">
             <span className="text-cream-100/70">Fresh morning cuts from 6:00 AM daily</span>
             <a
-              href={SITE_CONFIG.phoneTel}
+              href={SITE_CONFIG.bookingWhatsappTel}
               className="inline-flex items-center gap-1.5 font-semibold text-gold-400 transition-colors hover:text-gold-200"
             >
               <Phone className="h-3.5 w-3.5" />
-              {SITE_CONFIG.phoneRaw}
+              {SITE_CONFIG.bookingWhatsappRaw}
             </a>
           </div>
         </div>
@@ -145,9 +145,9 @@ export default function Header() {
                   <CalendarCheck className="h-4 w-4" />
                   Book Fresh Mutton
                 </Link>
-                <a href={SITE_CONFIG.phoneTel} className="btn-outline w-full">
+                <a href={SITE_CONFIG.bookingWhatsappTel} className="btn-outline w-full">
                   <Phone className="h-4 w-4" />
-                  Call {SITE_CONFIG.phoneRaw}
+                  Call {SITE_CONFIG.bookingWhatsappRaw}
                 </a>
               </div>
               <p className="pt-2 px-1 text-xs text-ink-500 flex items-start gap-1.5">

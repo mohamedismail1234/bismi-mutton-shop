@@ -12,6 +12,7 @@ export const SITE_CONFIG = {
   whatsappNumber: '919698233028',
   bookingWhatsappRaw: '8012222008',
   bookingWhatsappNumber: '918012222008',
+  bookingWhatsappTel: 'tel:+918012222008',
   email: 'orders@bismimuttonshop.example', // Replace with shop email when available
   currencySymbol: '₹',
   // Configurable Google Maps search link (update with exact GPS pin link when available)
