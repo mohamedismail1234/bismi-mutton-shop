@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" role="img" aria-label="Goat Head artisanal cut card">
+  <defs>
+    <radialGradient id="creamBgHead" cx="50%" cy="42%" r="72%">
+      <stop offset="0%" stop-color="#FBF8F2"/>
+      <stop offset="100%" stop-color="#E6DFCF"/>
+    </radialGradient>
+    <linearGradient id="goldHead" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#D6B970"/>
+      <stop offset="50%" stop-color="#B99345"/>
+      <stop offset="100%" stop-color="#D6B970"/>
+    </linearGradient>
+    <linearGradient id="plateGradHead" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1A3E2C"/>
+      <stop offset="100%" stop-color="#10271B"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="600" fill="url(#creamBgHead)"/>
+  <rect x="28" y="28" width="744" height="544" rx="18" fill="none" stroke="url(#goldHead)" stroke-width="1.5" opacity="0.55"/>
+  <rect x="40" y="40" width="720" height="520" rx="12" fill="none" stroke="#153425" stroke-width="0.75" opacity="0.16"/>
+
+  <!-- Centered porcelain emblem plate -->
+  <circle cx="400" cy="260" r="146" fill="#FFFFFF" opacity="0.88"/>
+  <circle cx="400" cy="260" r="134" fill="url(#plateGradHead)"/>
+  <circle cx="400" cy="260" r="122" fill="none" stroke="url(#goldHead)" stroke-width="1.5" stroke-dasharray="4 6" opacity="0.8"/>
+
+  <!-- Tasteful heritage culinary goat head silhouette emblem -->
+  <g transform="translate(400,262)">
+    <!-- Back horn -->
+    <path d="M-2 -34 C-22 -68 -52 -74 -70 -56 C-46 -58 -24 -44 -14 -24" fill="none" stroke="#D6B970" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Front horn -->
+    <path d="M12 -32 C-6 -76 -38 -88 -66 -74 C-38 -70 -12 -52 -2 -26" fill="none" stroke="#E8CE88" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Regal profile head -->
+    <path d="M-38 42 C-34 10 -20 -18 4 -28 C20 -35 38 -28 50 -10 C60 4 70 16 74 24 C77 30 72 39 62 40 L48 42 C46 52 38 62 28 66 C30 56 26 48 18 46 C8 44 -4 52 -10 64 C-20 56 -32 48 -38 42 Z"
+          fill="#224E37" stroke="#D6B970" stroke-width="2.5" stroke-linejoin="round"/>
+    <!-- Subtle ear -->
+    <path d="M-4 -14 C-24 -22 -42 -12 -48 2 C-32 4 -18 0 -8 -6" fill="#183A28" stroke="#D6B970" stroke-width="2.2" stroke-linejoin="round"/>
+    <!-- Minimalist eye line -->
+    <circle cx="24" cy="-6" r="3" fill="#E8CE88"/>
+    <!-- Subtle laurel rule below -->
+    <path d="M-56 90 Q0 106 56 90" fill="none" stroke="#D6B970" stroke-width="1.6"/>
+    <circle cx="0" cy="98" r="3" fill="#D6B970"/>
+  </g>
+
+  <text x="400" y="458" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="28" letter-spacing="4" fill="#153425" font-weight="600">GOAT HEAD</text>
+  <text x="400" y="492" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="13" letter-spacing="3.5" fill="#7A6533" font-weight="600">CLEANLY DRESSED &bull; THALAI KARI CUT</text>
+</svg>

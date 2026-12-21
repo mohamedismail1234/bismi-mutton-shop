@@ -1,0 +1,106 @@
+@import "tailwindcss";
+
+@theme {
+  /* Core Brand Colors — anchored to BISMI emblem (#153425) */
+  --color-forest-950: #0C1F16;
+  --color-forest-900: #153425;
+  --color-forest-800: #1D4532;
+  --color-forest-700: #285B42;
+  --color-forest-600: #367355;
+  --color-forest-100: #E4ECE7;
+  --color-forest-50: #F2F6F3;
+
+  --color-cream-50: #FCFBF8;
+  --color-cream-100: #F7F3EA;
+  --color-cream-200: #EFE9DA;
+  --color-cream-300: #E3DAC6;
+
+  --color-gold-600: #9E7B2F;
+  --color-gold-500: #C5A255;
+  --color-gold-400: #D8B970;
+  --color-gold-200: #EFE2BD;
+  --color-gold-100: #F8F2DF;
+
+  --color-ink-900: #17241D;
+  --color-ink-700: #34473D;
+  --color-ink-500: #5B6E64;
+  --color-ink-400: #7B8C83;
+
+  /* Typography */
+  --font-serif: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* Elevation & Shadows */
+  --shadow-soft: 0 10px 30px -12px rgba(21, 52, 37, 0.12);
+  --shadow-card: 0 18px 40px -20px rgba(21, 52, 37, 0.18);
+  --shadow-gold: 0 10px 26px -10px rgba(197, 162, 85, 0.45);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    background-color: var(--color-cream-100);
+    color: var(--color-ink-900);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-serif);
+    letter-spacing: -0.015em;
+  }
+
+  button, a {
+    cursor: pointer;
+  }
+
+  /* Accessible focus ring matching brand gold/forest */
+  :focus-visible {
+    outline: 2px solid var(--color-gold-500);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .container-bismi {
+    @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-forest-900 px-6 py-3 text-sm font-semibold text-cream-50 transition-all duration-200 hover:bg-forest-800 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-60 disabled:pointer-events-none;
+    box-shadow: 0 8px 20px -10px rgba(21, 52, 37, 0.55);
+  }
+
+  .btn-gold {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-gold-500 px-6 py-3 text-sm font-semibold text-forest-950 transition-all duration-200 hover:bg-gold-400 hover:-translate-y-0.5 active:translate-y-0 disabled:opacity-60 disabled:pointer-events-none;
+    box-shadow: var(--shadow-gold);
+  }
+
+  .btn-outline {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-forest-900/25 bg-white/80 px-6 py-3 text-sm font-semibold text-forest-900 transition-all duration-200 hover:border-forest-900 hover:bg-forest-900 hover:text-cream-50;
+  }
+
+  .btn-outline-light {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-cream-100/40 bg-white/10 px-6 py-3 text-sm font-semibold text-cream-50 backdrop-blur-sm transition-all duration-200 hover:border-gold-400 hover:bg-gold-500/20 hover:text-white;
+  }
+
+  .eyebrow {
+    @apply inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.22em] text-gold-600;
+  }
+
+  .surface-card {
+    @apply rounded-2xl border border-cream-300/80 bg-white transition-all duration-300;
+    box-shadow: var(--shadow-soft);
+  }
+
+  .surface-card:hover {
+    box-shadow: var(--shadow-card);
+  }
+
+  .field-input {
+    @apply w-full rounded-xl border border-cream-300 bg-cream-50/70 px-4 py-3 text-sm text-ink-900 placeholder:text-ink-400 transition-colors focus:border-forest-700 focus:bg-white focus:outline-none;
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-xs font-semibold uppercase tracking-[0.08em] text-ink-700;
+  }
+}
