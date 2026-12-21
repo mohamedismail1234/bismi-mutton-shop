@@ -6,7 +6,7 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle'
 export default function Contact() {
   useDocumentTitle(
     'Contact Us',
-    'Contact BISMI MUTTON SHOP at Sethu Road, Anna Nagar, Peravurani, Tamil Nadu. Call or WhatsApp 9698233028.'
+    'Contact BISMI MUTTON SHOP at Sethu Road, Anna Nagar, Peravurani, Tamil Nadu. Call or WhatsApp 8012222008.'
   )
 
   const whatsappUrl = buildWhatsAppUrl(

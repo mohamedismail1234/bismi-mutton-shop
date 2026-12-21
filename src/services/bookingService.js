@@ -92,5 +92,5 @@ export function buildBookingWhatsAppUrl(booking) {
     .filter(Boolean)
     .join('\n')
 
-  return buildWhatsAppUrl(message, SITE_CONFIG.bookingWhatsappNumber)
+  return buildWhatsAppUrl(message)
 }

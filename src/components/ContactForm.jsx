@@ -42,7 +42,7 @@ export default function ContactForm() {
       setSubmitState({
         status: 'success',
         message:
-          'Thank you for reaching out! Your message has been saved locally in this demo. For immediate assistance, please call or WhatsApp 9698233028.',
+          'Thank you for reaching out! Your message has been saved locally in this demo. For immediate assistance, please call or WhatsApp 8012222008.',
         inquiryId: saved.id,
       })
       reset()
@@ -50,7 +50,7 @@ export default function ContactForm() {
       setSubmitState({
         status: 'error',
         message:
-          'Something went wrong while sending your message. Please try again or call 9698233028 directly.',
+          'Something went wrong while sending your message. Please try again or call 8012222008 directly.',
         inquiryId: '',
       })
     }

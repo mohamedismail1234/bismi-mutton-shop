@@ -6,13 +6,10 @@ export const SITE_CONFIG = {
   tagline: 'Premium Mutton Daily',
   address: 'Sethu Road, Anna Nagar, Peravurani, Tamil Nadu',
   shortAddress: 'Anna Nagar, Peravurani, TN',
-  phoneDisplay: '+91 96982 33028',
-  phoneRaw: '9698233028',
-  phoneTel: 'tel:+919698233028',
-  whatsappNumber: '919698233028',
-  bookingWhatsappRaw: '8012222008',
-  bookingWhatsappNumber: '918012222008',
-  bookingWhatsappTel: 'tel:+918012222008',
+  phoneDisplay: '+91 80122 22008',
+  phoneRaw: '8012222008',
+  phoneTel: 'tel:+918012222008',
+  whatsappNumber: '918012222008',
   email: 'orders@bismimuttonshop.example', // Replace with shop email when available
   currencySymbol: '₹',
   // Configurable Google Maps search link (update with exact GPS pin link when available)
@@ -22,7 +19,7 @@ export const SITE_CONFIG = {
   socialLinks: {
     instagram: 'https://www.instagram.com/bismimuttonshop/',
     facebook: 'https://www.facebook.com/bismimuttonshop/',
-    whatsapp: 'https://wa.me/919698233028',
+    whatsapp: 'https://wa.me/918012222008',
   },
   // Editable opening hours
   openingHours: [

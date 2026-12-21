@@ -66,7 +66,7 @@ export const SOCIAL_POSTS = [
     image: goatLiverImg,
     date: 'Sample Post • Specialty Pick',
     caption:
-      'Glossy, freshly inspected goat liver cleaned and ready for quick pepper masala. Limited daily quantity — call 9698233028 to check availability.',
+      'Glossy, freshly inspected goat liver cleaned and ready for quick pepper masala. Limited daily quantity — call 8012222008 to check availability.',
     likes: 128,
     url: SITE_CONFIG.socialLinks.instagram,
     handle: '@bismimuttonshop',
