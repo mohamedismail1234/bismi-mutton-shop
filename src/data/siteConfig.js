@@ -10,6 +10,8 @@ export const SITE_CONFIG = {
   phoneRaw: '9698233028',
   phoneTel: 'tel:+919698233028',
   whatsappNumber: '919698233028',
+  bookingWhatsappRaw: '8012222008',
+  bookingWhatsappNumber: '918012222008',
   email: 'orders@bismimuttonshop.example', // Replace with shop email when available
   currencySymbol: '₹',
   // Configurable Google Maps search link (update with exact GPS pin link when available)
@@ -29,7 +31,7 @@ export const SITE_CONFIG = {
   ],
 }
 
-export function buildWhatsAppUrl(message) {
+export function buildWhatsAppUrl(message, targetNumber = SITE_CONFIG.whatsappNumber) {
   const encoded = encodeURIComponent(message)
-  return `https://wa.me/${SITE_CONFIG.whatsappNumber}?text=${encoded}`
+  return `https://wa.me/${targetNumber}?text=${encoded}`
 }

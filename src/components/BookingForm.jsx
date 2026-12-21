@@ -315,7 +315,7 @@ export default function BookingForm({ initialCut = null }) {
                 className="btn-gold flex-1 !py-3.5 text-center"
               >
                 <MessageCircle className="h-5 w-5" />
-                Send Booking on WhatsApp ({SITE_CONFIG.phoneRaw})
+                Send Booking on WhatsApp ({SITE_CONFIG.bookingWhatsappRaw})
               </a>
               <button type="button" onClick={handleNewBooking} className="btn-outline !py-3.5">
                 <RotateCcw className="h-4 w-4" />

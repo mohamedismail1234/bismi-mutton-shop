@@ -55,7 +55,7 @@ export async function submitBookingRequest(payload) {
 }
 
 /**
- * Formats booking details into a clean WhatsApp message to send to 9698233028.
+ * Formats booking details into a clean WhatsApp message to send to 8012222008.
  */
 export function buildBookingWhatsAppUrl(booking) {
   const itemLines = booking.items
@@ -92,5 +92,5 @@ export function buildBookingWhatsAppUrl(booking) {
     .filter(Boolean)
     .join('\n')
 
-  return buildWhatsAppUrl(message)
+  return buildWhatsAppUrl(message, SITE_CONFIG.bookingWhatsappNumber)
 }

@@ -59,5 +59,5 @@ src/
 ## Notes
 
 - Prices shown are **editable sample prices**; final availability and daily market rates are confirmed by the shop.
-- No online payment is collected; booking requests generate a unique reference and a pre-filled WhatsApp message to `9698233028`.
+- No online payment is collected; booking requests generate a unique reference and a pre-filled WhatsApp message to `8012222008`.
 - Nutrition figures are approximate reference estimates per 100 g raw edible portion (USDA / small-ruminant reference ranges) for educational awareness only.
