@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import { Info, ShieldAlert, ArrowRight, Flame, Beef, Droplets, Sparkles, Atom, Pill } from 'lucide-react'
-import { KEY_NUTRIENTS, NUTRITION_ITEMS, NUTRITION_DISCLAIMER } from '../data/nutrition'
+import { KEY_NUTRIENTS, NUTRITION_DISCLAIMER } from '../data/nutrition'
+import { useStore } from '../hooks/useStore'
 import NutritionCard from '../components/NutritionCard'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
 
@@ -18,6 +19,8 @@ export default function Nutrition() {
     'Goat Meat Nutrition',
     'Discover the approximate nutritional value of goat meat and organ cuts per 100g raw edible portion — protein, iron, vitamin B12, zinc, and selenium.'
   )
+
+  const { nutritionItems } = useStore()
 
   return (
     <div>
@@ -66,7 +69,7 @@ export default function Nutrition() {
           </div>
 
           <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {NUTRITION_ITEMS.map((item, idx) => (
+            {nutritionItems.map((item, idx) => (
               <NutritionCard key={item.id} item={item} index={idx} />
             ))}
           </div>
@@ -106,7 +109,7 @@ export default function Nutrition() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-200 bg-white">
-                {NUTRITION_ITEMS.map((item) => (
+                {nutritionItems.map((item) => (
                   <tr key={item.id} className="hover:bg-cream-50/80 transition-colors">
                     <td className="px-4 py-3.5 font-semibold text-forest-900">
                       {item.name}

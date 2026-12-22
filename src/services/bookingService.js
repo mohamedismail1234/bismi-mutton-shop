@@ -1,6 +1,14 @@
 import { SITE_CONFIG, buildWhatsAppUrl } from '../data/siteConfig'
 
-const BOOKING_STORAGE_KEY = 'bismi_mutton_bookings_v1'
+export const BOOKING_STORAGE_KEY = 'bismi_mutton_bookings_v1'
+
+export const ORDER_STATUSES = [
+  'Pending Shop Confirmation',
+  'Confirmed',
+  'Ready for Pickup',
+  'Completed',
+  'Cancelled',
+]
 
 /**
  * Generates a readable unique booking reference, e.g. BMS-261221-4829
@@ -46,7 +54,7 @@ export async function submitBookingRequest(payload) {
 
   try {
     const existing = getSavedBookings()
-    localStorage.setItem(BOOKING_STORAGE_KEY, JSON.stringify([record, ...existing].slice(0, 20)))
+    localStorage.setItem(BOOKING_STORAGE_KEY, JSON.stringify([record, ...existing].slice(0, 100)))
   } catch {
     // Non-fatal: still return booking confirmation even if storage is restricted
   }

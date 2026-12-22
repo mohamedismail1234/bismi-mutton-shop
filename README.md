@@ -56,6 +56,17 @@ src/
    - Bookings: Replace LocalStorage calls inside `src/services/bookingService.js` (`submitBookingRequest`, `getSavedBookings`) with your API endpoints.
    - Contact Inquiries: Replace LocalStorage fallback inside `src/services/contactService.js` (`submitContactInquiry`) with EmailJS, Formspree, or your backend endpoint.
 
+## Admin Panel (`/admin`)
+
+- **URL**: `/admin` (also linked subtly as **Admin** in the footer)
+- **Login**: `admin` / `123456`
+- **Features**:
+  - **Meat Prices & Cuts**: Inline price editing, stock status toggle (`In Stock` / `Out of Stock`), show/hide on Home, and add/edit/delete cuts.
+  - **Gallery Posts**: Upload local images (auto-compressed) or paste URLs, categorize, edit captions, and delete photos.
+  - **Nutrition Posts**: Edit per-100g metrics, overview, vitamins/minerals tags, benefits, balanced diet tips, or add/delete guides.
+  - **Order Management**: Search/filter bookings submitted from `/booking`, change status, set confirmed final prices and shop notes, send WhatsApp updates, add walk-in/phone orders, and export CSV.
+- **Note**: Admin changes and orders currently persist in browser `localStorage` (with cross-tab sync). For shared multi-device updates and production-grade authentication, connect a backend database API.
+
 ## Notes
 
 - Prices shown are **editable sample prices**; final availability and daily market rates are confirmed by the shop.

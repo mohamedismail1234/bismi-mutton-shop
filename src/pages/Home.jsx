@@ -15,8 +15,8 @@ import { InstagramIcon, FacebookIcon } from '../components/SocialIcons'
 import Hero from '../components/Hero'
 import ProductCard from '../components/ProductCard'
 import SocialPost from '../components/SocialPost'
-import { HOME_POPULAR_PRODUCTS, IS_SAMPLE_PRICING } from '../data/products'
-import { NUTRITION_ITEMS } from '../data/nutrition'
+import { IS_SAMPLE_PRICING } from '../data/products'
+import { useStore } from '../hooks/useStore'
 import { SOCIAL_POSTS } from '../data/socialPosts'
 import { TESTIMONIALS } from '../data/testimonials'
 import { SITE_CONFIG, buildWhatsAppUrl } from '../data/siteConfig'
@@ -58,9 +58,12 @@ export default function Home() {
     'BISMI MUTTON SHOP — Fresh & premium quality goat meat daily in Anna Nagar, Peravurani. Explore cuts, nutrition facts, gallery, and book online.'
   )
 
-  const nutritionPreview = NUTRITION_ITEMS.filter((item) =>
+  const { featuredProducts, nutritionItems } = useStore()
+  const preferredPreview = nutritionItems.filter((item) =>
     NUTRITION_PREVIEW_IDS.includes(item.id)
   )
+  const nutritionPreview =
+    preferredPreview.length >= 4 ? preferredPreview.slice(0, 4) : nutritionItems.slice(0, 4)
   const whatsappLink = buildWhatsAppUrl(
     `Hello ${SITE_CONFIG.businessName}, I would like to check today's fresh mutton cuts.`
   )
@@ -143,7 +146,7 @@ export default function Home() {
           )}
 
           <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
-            {HOME_POPULAR_PRODUCTS.map((product, idx) => (
+            {featuredProducts.map((product, idx) => (
               <ProductCard key={product.id} product={product} index={idx} />
             ))}
           </div>

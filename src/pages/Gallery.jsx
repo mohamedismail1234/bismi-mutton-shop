@@ -1,7 +1,8 @@
 import { useState, useMemo, useCallback } from 'react'
 import { motion } from 'framer-motion'
 import { ZoomIn } from 'lucide-react'
-import { GALLERY_CATEGORIES, GALLERY_ITEMS } from '../data/gallery'
+import { GALLERY_CATEGORIES } from '../data/gallery'
+import { useStore } from '../hooks/useStore'
 import ImageLightbox from '../components/ImageLightbox'
 import { SITE_CONFIG } from '../data/siteConfig'
 import { useDocumentTitle } from '../hooks/useDocumentTitle'
@@ -12,13 +13,14 @@ export default function Gallery() {
     'Browse photographs of BISMI MUTTON SHOP — our spotless interior, fresh goat meat cuts, hygienic cutting preparation, and varieties.'
   )
 
+  const { galleryItems } = useStore()
   const [selectedCategory, setSelectedCategory] = useState('All')
   const [lightboxIndex, setLightboxIndex] = useState(null)
 
   const filteredItems = useMemo(() => {
-    if (selectedCategory === 'All') return GALLERY_ITEMS
-    return GALLERY_ITEMS.filter((item) => item.category === selectedCategory)
-  }, [selectedCategory])
+    if (selectedCategory === 'All') return galleryItems
+    return galleryItems.filter((item) => item.category === selectedCategory)
+  }, [galleryItems, selectedCategory])
 
   const handleClose = useCallback(() => setLightboxIndex(null), [])
   const handlePrev = useCallback(() => {

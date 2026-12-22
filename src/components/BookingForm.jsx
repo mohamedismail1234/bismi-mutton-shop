@@ -13,7 +13,8 @@ import {
   RotateCcw,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { PRODUCTS, getProductById, getUnitPrice } from '../data/products'
+import { getUnitPrice } from '../data/products'
+import { useStore } from '../hooks/useStore'
 import { SITE_CONFIG } from '../data/siteConfig'
 import {
   submitBookingRequest,
@@ -38,8 +39,9 @@ function getTodayIso() {
   return `${year}-${month}-${day}`
 }
 
-function createOrderLine(productId) {
-  const product = getProductById(productId) || PRODUCTS[0]
+function createOrderLine(productList, productId) {
+  const found = productList.find((p) => p.id === productId)
+  const product = found || productList[0]
   return {
     lineId: `${product.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     productId: product.id,
@@ -60,9 +62,15 @@ function formatTotalQuantity(items) {
 }
 
 export default function BookingForm({ initialCut = null }) {
+  const { products, refreshOrders } = useStore()
+  const availableProducts = useMemo(() => {
+    const active = products.filter((p) => p.available !== false)
+    return active.length > 0 ? active : products
+  }, [products])
+
   const [orderLines, setOrderLines] = useState(() => {
-    const valid = initialCut && getProductById(initialCut)
-    return [createOrderLine(valid ? initialCut : 'goat-meat')]
+    const valid = initialCut && availableProducts.some((p) => p.id === initialCut)
+    return [createOrderLine(availableProducts, valid ? initialCut : availableProducts[0]?.id)]
   })
   const [itemError, setItemError] = useState('')
   const [confirmation, setConfirmation] = useState(null)
@@ -88,7 +96,10 @@ export default function BookingForm({ initialCut = null }) {
 
   const enrichedItems = useMemo(() => {
     return orderLines.map((line) => {
-      const product = getProductById(line.productId) || PRODUCTS[0]
+      const product =
+        availableProducts.find((p) => p.id === line.productId) ||
+        products.find((p) => p.id === line.productId) ||
+        availableProducts[0]
       const unitPrice = getUnitPrice(product, line.unit)
       const qty = Math.max(0, Number(line.quantity) || 0)
       return {
@@ -96,14 +107,14 @@ export default function BookingForm({ initialCut = null }) {
         name: product.name,
         tamilName: product.tamilName,
         image: product.image,
-        allowedUnits: product.allowedUnits,
+        allowedUnits: product.allowedUnits?.length ? product.allowedUnits : [product.unit],
         step: line.unit === 'Kg' ? 0.5 : 1,
         minQty: line.unit === 'Kg' ? 0.5 : 1,
         unitPrice,
         lineTotal: unitPrice * qty,
       }
     })
-  }, [orderLines])
+  }, [orderLines, availableProducts, products])
 
   const estimatedTotal = useMemo(
     () => enrichedItems.reduce((sum, item) => sum + item.lineTotal, 0),
@@ -113,7 +124,7 @@ export default function BookingForm({ initialCut = null }) {
   const totalSummaryText = useMemo(() => formatTotalQuantity(enrichedItems), [enrichedItems])
 
   const handleProductChange = (lineId, newProductId) => {
-    const product = getProductById(newProductId)
+    const product = availableProducts.find((p) => p.id === newProductId)
     if (!product) return
     setItemError('')
     setOrderLines((prev) =>
@@ -153,8 +164,11 @@ export default function BookingForm({ initialCut = null }) {
   }
 
   const handleAddLine = () => {
-    const unused = PRODUCTS.find((p) => !orderLines.some((l) => l.productId === p.id))
-    setOrderLines((prev) => [...prev, createOrderLine(unused ? unused.id : 'goat-leg')])
+    const unused = availableProducts.find((p) => !orderLines.some((l) => l.productId === p.id))
+    setOrderLines((prev) => [
+      ...prev,
+      createOrderLine(availableProducts, unused ? unused.id : availableProducts[0]?.id),
+    ])
   }
 
   const handleRemoveLine = (lineId) => {
@@ -189,6 +203,7 @@ export default function BookingForm({ initialCut = null }) {
       estimatedTotal,
     })
 
+    refreshOrders()
     setConfirmation(saved)
     setRecentBookings(getSavedBookings().slice(0, 3))
     window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -196,7 +211,7 @@ export default function BookingForm({ initialCut = null }) {
 
   const handleNewBooking = () => {
     setConfirmation(null)
-    setOrderLines([createOrderLine('goat-meat')])
+    setOrderLines([createOrderLine(availableProducts, availableProducts[0]?.id)])
     reset({
       customerName: '',
       mobile: '',
@@ -393,10 +408,10 @@ export default function BookingForm({ initialCut = null }) {
                         onChange={(e) => handleProductChange(item.lineId, e.target.value)}
                         className="field-input !bg-white"
                       >
-                        {PRODUCTS.map((p) => (
+                        {availableProducts.map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.name} ({SITE_CONFIG.currencySymbol}
-                            {p.pricePerUnit}/{p.unit})
+                            {Number(p.pricePerUnit).toLocaleString('en-IN')}/{p.unit})
                           </option>
                         ))}
                       </select>

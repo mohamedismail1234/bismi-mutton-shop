@@ -143,7 +143,15 @@ export default function Footer() {
           <p>
             &copy; {year} {SITE_CONFIG.businessName}. All rights reserved.
           </p>
-          <p>Sethu Road, Anna Nagar, Peravurani, Tamil Nadu &bull; Prices shown online are sample estimates.</p>
+          <div className="flex items-center gap-4">
+            <p>Sethu Road, Anna Nagar, Peravurani, Tamil Nadu</p>
+            <Link
+              to="/admin"
+              className="text-cream-100/45 underline-offset-4 transition-colors hover:text-gold-400 hover:underline"
+            >
+              Admin
+            </Link>
+          </div>
         </div>
       </div>
     </footer>
