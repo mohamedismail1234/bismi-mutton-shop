@@ -1,26 +1,51 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Lock, User, Eye, EyeOff, ArrowLeft, ShieldAlert } from 'lucide-react'
+import { Lock, User, Eye, EyeOff, ArrowLeft, ShieldAlert, Loader2 } from 'lucide-react'
 import { motion } from 'framer-motion'
 import BrandLogo from '../../components/BrandLogo'
 import { SITE_CONFIG } from '../../data/siteConfig'
+import { getApiBaseUrl } from '../../services/whatsappService'
 
-// NOTE: Client-side credentials requested for local/static admin management.
-// Replace with server-side authentication when connecting a backend database.
-const ADMIN_USER = 'admin'
-const ADMIN_PASS = '123456'
+// Fallback credentials used ONLY when VITE_API_BASE_URL is unset (static browser-local mode).
+const LOCAL_ADMIN_USER = 'admin'
+const LOCAL_ADMIN_PASS = '123456'
 
 export default function AdminLogin({ onLogin }) {
+  const apiBase = getApiBaseUrl()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault()
-    if (username.trim() === ADMIN_USER && password === ADMIN_PASS) {
-      setError('')
-      onLogin()
+    setError('')
+
+    if (apiBase) {
+      setSubmitting(true)
+      try {
+        const res = await fetch(`${apiBase}/api/admin/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: username.trim(), password }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok || !data.ok || !data.token) {
+          setError(data.error || 'Invalid username or password.')
+          return
+        }
+        onLogin(data.token)
+      } catch {
+        setError('Could not reach the backend server. Check VITE_API_BASE_URL and try again.')
+      } finally {
+        setSubmitting(false)
+      }
+      return
+    }
+
+    if (username.trim() === LOCAL_ADMIN_USER && password === LOCAL_ADMIN_PASS) {
+      onLogin('')
     } else {
       setError('Invalid username or password. Please try again.')
     }
@@ -116,20 +141,41 @@ export default function AdminLogin({ onLogin }) {
               </div>
             </div>
 
-            <button type="submit" className="btn-gold w-full !py-3.5 text-sm font-semibold">
-              Sign In to Dashboard
+            <button
+              type="submit"
+              disabled={submitting}
+              className="btn-gold w-full !py-3.5 text-sm font-semibold"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Signing In...
+                </>
+              ) : (
+                'Sign In to Dashboard'
+              )}
             </button>
 
             <div className="rounded-xl border border-gold-500/30 bg-gold-100/50 p-3 text-[11px] leading-relaxed text-ink-700">
-              <strong className="text-forest-900">Local Mode Notice:</strong> Changes are saved in
-              this browser&apos;s storage and immediately update {SITE_CONFIG.businessName} in the
-              same browser. Connect a backend database for live multi-device sync and server-side
-              authentication.
+              {apiBase ? (
+                <>
+                  <strong className="text-forest-900">Connected Backend:</strong> Sign-in is
+                  verified by your Node.js server with automatic Meta WhatsApp Cloud API delivery
+                  enabled.
+                </>
+              ) : (
+                <>
+                  <strong className="text-forest-900">Local Mode Notice:</strong> Changes are saved
+                  in this browser&apos;s storage and immediately update {SITE_CONFIG.businessName}{' '}
+                  in the same browser. Set <code>VITE_API_BASE_URL</code> to enable silent WhatsApp
+                  Cloud API delivery.
+                </>
+              )}
             </div>
           </form>
         </div>
 
-        <div className="mt-6 text-center">
+        <div className="mt-5 text-center">
           <Link
             to="/"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-cream-100/80 transition-colors hover:text-gold-400"

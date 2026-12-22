@@ -113,14 +113,25 @@ export default function AdminOrdersTab({ onNotify }) {
     const message = buildCustomerOrderMessage(updatedOrder)
     const apiResult = await sendAutomatedWhatsAppNotification(updatedOrder, message)
     if (apiResult.sent) {
-      updateOrder(updatedOrder.reference, {
-        whatsappNotifiedAt: new Date().toISOString(),
+      const nowIso = new Date().toISOString()
+      const patch = {
+        whatsappNotifiedAt: nowIso,
         whatsappNotifiedStatus: updatedOrder.status,
-      })
-      onNotify(`WhatsApp ${updatedOrder.status} notification sent automatically to ${updatedOrder.mobile}.`)
+        whatsappDeliveryMode: 'api',
+      }
+      updateOrder(updatedOrder.reference, patch)
+      if (selectedOrder?.reference === updatedOrder.reference) {
+        setSelectedOrder((prev) => (prev ? { ...prev, ...patch } : prev))
+      }
+      onNotify(
+        `WhatsApp ${updatedOrder.status} message sent automatically to ${updatedOrder.mobile}!`
+      )
       return
     }
-    // No backend WhatsApp API configured — open instant pre-filled WhatsApp confirmation modal
+    if (apiResult.mode === 'fallback' && apiResult.error) {
+      onNotify(`Auto-send unavailable (${apiResult.error}). Opening manual WhatsApp.`, 'error')
+    }
+    // No backend WhatsApp API configured (or fallback) — open instant pre-filled modal
     openWhatsAppPrompt(updatedOrder)
   }
 

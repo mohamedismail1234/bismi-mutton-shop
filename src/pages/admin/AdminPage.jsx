@@ -26,6 +26,7 @@ import AdminNutritionTab from '../../components/admin/AdminNutritionTab'
 import AdminOrdersTab from '../../components/admin/AdminOrdersTab'
 import { useStore } from '../../hooks/useStore'
 import { SITE_CONFIG } from '../../data/siteConfig'
+import { ADMIN_TOKEN_STORAGE_KEY, getApiBaseUrl } from '../../services/whatsappService'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 const AUTH_SESSION_KEY = 'bismi_admin_authenticated_v1'
@@ -43,7 +44,10 @@ export default function AdminPage() {
 
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     try {
-      return sessionStorage.getItem(AUTH_SESSION_KEY) === 'true'
+      const hasSession = sessionStorage.getItem(AUTH_SESSION_KEY) === 'true'
+      if (!hasSession) return false
+      if (getApiBaseUrl() && !sessionStorage.getItem(ADMIN_TOKEN_STORAGE_KEY)) return false
+      return true
     } catch {
       return false
     }
@@ -61,9 +65,12 @@ export default function AdminPage() {
     }, 3000)
   }
 
-  const handleLogin = () => {
+  const handleLogin = (token = '') => {
     try {
       sessionStorage.setItem(AUTH_SESSION_KEY, 'true')
+      if (token) {
+        sessionStorage.setItem(ADMIN_TOKEN_STORAGE_KEY, token)
+      }
     } catch {
       // Non-fatal
     }
@@ -73,6 +80,7 @@ export default function AdminPage() {
   const handleLogout = () => {
     try {
       sessionStorage.removeItem(AUTH_SESSION_KEY)
+      sessionStorage.removeItem(ADMIN_TOKEN_STORAGE_KEY)
     } catch {
       // Non-fatal
     }
