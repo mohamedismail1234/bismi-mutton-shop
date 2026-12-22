@@ -8,9 +8,19 @@ import {
   Plus,
   Download,
   RefreshCw,
+  Check,
+  Copy,
+  Send,
+  Info,
 } from 'lucide-react'
 import { useStore } from '../../hooks/useStore'
 import { ORDER_STATUSES } from '../../services/bookingService'
+import {
+  buildCustomerOrderMessage,
+  buildCustomerWhatsAppUrl,
+  normalizeIndianWhatsApp,
+  sendAutomatedWhatsAppNotification,
+} from '../../services/whatsappService'
 import { SITE_CONFIG } from '../../data/siteConfig'
 import { getUnitPrice } from '../../data/products'
 import AdminModal from './AdminModal'
@@ -23,23 +33,7 @@ const STATUS_STYLES = {
   Cancelled: 'bg-red-50 text-red-700 border-red-200',
 }
 
-function buildCustomerWhatsAppUrl(order) {
-  const digits = String(order.whatsappNumber || order.mobile || '').replace(/\D/g, '')
-  const phone = digits.length === 10 ? `91${digits}` : digits
-  const amount = Math.round(order.confirmedTotal ?? order.estimatedTotal ?? 0).toLocaleString('en-IN')
-  const msg = [
-    `Hello ${order.customerName},`,
-    `This is *${SITE_CONFIG.businessName}* regarding your booking *${order.reference}*.`,
-    `Status: *${order.status}*`,
-    `Pickup: ${order.preferredDate} (${order.preferredTime})`,
-    `Amount: ${SITE_CONFIG.currencySymbol}${amount}`,
-    order.shopNote ? `Note: ${order.shopNote}` : null,
-    'Thank you for choosing us!',
-  ]
-    .filter(Boolean)
-    .join('\n')
-  return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
-}
+const NOTIFIABLE_STATUSES = new Set(['Confirmed', 'Ready for Pickup', 'Completed', 'Cancelled'])
 
 function exportOrdersCsv(orders) {
   const header = ['Reference', 'Date', 'Customer', 'Mobile', 'Pickup Date', 'Pickup Time', 'Items', 'Qty', 'Estimated Total', 'Confirmed Total', 'Status', 'Instructions', 'Shop Note']
@@ -77,6 +71,8 @@ export default function AdminOrdersTab({ onNotify }) {
   const [confirmedDraft, setConfirmedDraft] = useState('')
   const [shopNoteDraft, setShopNoteDraft] = useState('')
   const [newOrderOpen, setNewOrderOpen] = useState(false)
+  const [waPrompt, setWaPrompt] = useState(null) // { order, phone, message }
+  const [copiedMsg, setCopiedMsg] = useState(false)
   const [manual, setManual] = useState(() => ({
     customerName: '',
     mobile: '',
@@ -102,6 +98,32 @@ export default function AdminOrdersTab({ onNotify }) {
     })
   }, [orders, search, statusFilter])
 
+  const openWhatsAppPrompt = (orderSnapshot) => {
+    const message = buildCustomerOrderMessage(orderSnapshot)
+    const phone = String(orderSnapshot.whatsappNumber || orderSnapshot.mobile || '').replace(/\D/g, '')
+    setCopiedMsg(false)
+    setWaPrompt({
+      order: orderSnapshot,
+      phone,
+      message,
+    })
+  }
+
+  const triggerOrderNotification = async (updatedOrder) => {
+    const message = buildCustomerOrderMessage(updatedOrder)
+    const apiResult = await sendAutomatedWhatsAppNotification(updatedOrder, message)
+    if (apiResult.sent) {
+      updateOrder(updatedOrder.reference, {
+        whatsappNotifiedAt: new Date().toISOString(),
+        whatsappNotifiedStatus: updatedOrder.status,
+      })
+      onNotify(`WhatsApp ${updatedOrder.status} notification sent automatically to ${updatedOrder.mobile}.`)
+      return
+    }
+    // No backend WhatsApp API configured — open instant pre-filled WhatsApp confirmation modal
+    openWhatsAppPrompt(updatedOrder)
+  }
+
   const openDetails = (order) => {
     setSelectedOrder(order)
     setConfirmedDraft(
@@ -110,12 +132,51 @@ export default function AdminOrdersTab({ onNotify }) {
     setShopNoteDraft(order.shopNote || '')
   }
 
-  const handleStatusChange = (reference, newStatus) => {
-    updateOrder(reference, { status: newStatus })
+  const handleStatusChange = async (reference, newStatus) => {
+    const baseOrder =
+      (selectedOrder?.reference === reference ? selectedOrder : null) ||
+      orders.find((o) => o.reference === reference)
+
+    const patch = { status: newStatus }
+    if (newStatus === 'Confirmed' && !baseOrder?.confirmedAt) {
+      patch.confirmedAt = new Date().toISOString()
+    }
+    updateOrder(reference, patch)
+
+    const updatedOrder = baseOrder ? { ...baseOrder, ...patch } : null
     if (selectedOrder?.reference === reference) {
-      setSelectedOrder((prev) => (prev ? { ...prev, status: newStatus } : prev))
+      setSelectedOrder((prev) => (prev ? { ...prev, ...patch } : prev))
     }
     onNotify(`Order ${reference} marked as ${newStatus}.`)
+
+    if (updatedOrder && NOTIFIABLE_STATUSES.has(newStatus)) {
+      await triggerOrderNotification(updatedOrder)
+    }
+  }
+
+  const handleMarkWaSent = () => {
+    if (!waPrompt) return
+    const nowIso = new Date().toISOString()
+    const patch = {
+      whatsappNotifiedAt: nowIso,
+      whatsappNotifiedStatus: waPrompt.order.status,
+    }
+    updateOrder(waPrompt.order.reference, patch)
+    if (selectedOrder?.reference === waPrompt.order.reference) {
+      setSelectedOrder((prev) => (prev ? { ...prev, ...patch } : prev))
+    }
+    onNotify(`Opened WhatsApp for ${waPrompt.order.customerName} (${waPrompt.order.reference}).`)
+  }
+
+  const handleCopyWaMessage = async () => {
+    if (!waPrompt) return
+    try {
+      await navigator.clipboard.writeText(waPrompt.message)
+      setCopiedMsg(true)
+      window.setTimeout(() => setCopiedMsg(false), 2000)
+    } catch {
+      onNotify('Could not copy automatically — please select and copy the text.', 'error')
+    }
   }
 
   const handleSaveOrderDetails = (e) => {
@@ -139,10 +200,11 @@ export default function AdminOrdersTab({ onNotify }) {
     if (!window.confirm(`Delete order ${order.reference} for ${order.customerName}?`)) return
     deleteOrder(order.reference)
     if (selectedOrder?.reference === order.reference) setSelectedOrder(null)
+    if (waPrompt?.order?.reference === order.reference) setWaPrompt(null)
     onNotify(`Deleted order ${order.reference}.`)
   }
 
-  const handleManualOrder = (e) => {
+  const handleManualOrder = async (e) => {
     e.preventDefault()
     const product = products.find((p) => p.id === manual.productId) || products[0]
     const qty = Number(manual.quantity)
@@ -178,6 +240,10 @@ export default function AdminOrdersTab({ onNotify }) {
     setNewOrderOpen(false)
     setManual((p) => ({ ...p, customerName: '', mobile: '', quantity: 1, instructions: '' }))
     onNotify(`Added manual order ${created.reference}.`)
+
+    if (NOTIFIABLE_STATUSES.has(created.status)) {
+      await triggerOrderNotification(created)
+    }
   }
 
   return (
@@ -319,6 +385,17 @@ export default function AdminOrdersTab({ onNotify }) {
                           </option>
                         ))}
                       </select>
+                      {order.whatsappNotifiedAt && (
+                        <span
+                          title={`WhatsApp opened for ${order.whatsappNotifiedStatus || order.status} at ${new Date(
+                            order.whatsappNotifiedAt
+                          ).toLocaleString('en-IN')}`}
+                          className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
+                        >
+                          <Check className="h-3 w-3" />
+                          WA Sent
+                        </span>
+                      )}
                     </td>
                     <td className="px-5 py-3.5 text-right">
                       <div className="inline-flex items-center gap-1.5">
@@ -329,15 +406,14 @@ export default function AdminOrdersTab({ onNotify }) {
                         >
                           <Phone className="h-3.5 w-3.5" />
                         </a>
-                        <a
-                          href={buildCustomerWhatsAppUrl(order)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          aria-label={`WhatsApp ${order.customerName}`}
+                        <button
+                          type="button"
+                          onClick={() => openWhatsAppPrompt(order)}
+                          aria-label={`Send WhatsApp notification to ${order.customerName}`}
                           className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-gold-500/40 bg-gold-100 text-forest-900 hover:bg-gold-200"
                         >
                           <MessageCircle className="h-3.5 w-3.5" />
-                        </a>
+                        </button>
                         <button
                           type="button"
                           onClick={() => openDetails(order)}
@@ -468,19 +544,21 @@ export default function AdminOrdersTab({ onNotify }) {
               </div>
 
               <div className="flex flex-col gap-2.5 sm:flex-row sm:justify-between">
-                <a
-                  href={buildCustomerWhatsAppUrl({
-                    ...selectedOrder,
-                    confirmedTotal: confirmedDraft ? Number(confirmedDraft) : selectedOrder.estimatedTotal,
-                    shopNote: shopNoteDraft,
-                  })}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() =>
+                    openWhatsAppPrompt({
+                      ...selectedOrder,
+                      confirmedTotal:
+                        confirmedDraft !== '' ? Number(confirmedDraft) : selectedOrder.estimatedTotal,
+                      shopNote: shopNoteDraft.trim(),
+                    })
+                  }
                   className="btn-gold !text-xs"
                 >
                   <MessageCircle className="h-4 w-4" />
                   Send Status on WhatsApp
-                </a>
+                </button>
                 <button type="submit" className="btn-primary !text-xs">
                   Save Order Update
                 </button>
@@ -608,6 +686,112 @@ export default function AdminOrdersTab({ onNotify }) {
             </button>
           </div>
         </form>
+      </AdminModal>
+
+      {/* Instant WhatsApp Notification Modal (opens automatically when status becomes Confirmed / Ready / Completed / Cancelled) */}
+      <AdminModal
+        open={Boolean(waPrompt)}
+        title={
+          waPrompt?.order?.status === 'Confirmed'
+            ? 'Order Confirmed — Notify Customer on WhatsApp'
+            : 'Send WhatsApp Notification'
+        }
+        subtitle={
+          waPrompt
+            ? `${waPrompt.order.reference} • ${waPrompt.order.customerName} • Status: ${waPrompt.order.status}`
+            : ''
+        }
+        onClose={() => setWaPrompt(null)}
+        maxWidth="max-w-xl"
+      >
+        {waPrompt && (
+          <div className="space-y-4">
+            <div>
+              <label htmlFor="wa-recipient" className="field-label">
+                Customer WhatsApp / Mobile Number
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="wa-recipient"
+                  type="tel"
+                  value={waPrompt.phone}
+                  onChange={(e) =>
+                    setWaPrompt((prev) => (prev ? { ...prev, phone: e.target.value } : prev))
+                  }
+                  placeholder="10-digit mobile number"
+                  className="field-input"
+                />
+                <span className="shrink-0 rounded-xl border border-cream-300 bg-cream-50 px-3 py-3 text-xs font-semibold text-ink-700">
+                  +{normalizeIndianWhatsApp(waPrompt.phone) || '91'}
+                </span>
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="wa-message" className="field-label">
+                Message Preview (Editable)
+              </label>
+              <textarea
+                id="wa-message"
+                rows={10}
+                value={waPrompt.message}
+                onChange={(e) =>
+                  setWaPrompt((prev) => (prev ? { ...prev, message: e.target.value } : prev))
+                }
+                className="field-input resize-y font-mono text-xs leading-relaxed"
+              />
+            </div>
+
+            <div className="flex items-start gap-2 rounded-xl border border-gold-500/35 bg-gold-100/60 p-3 text-xs leading-relaxed text-ink-700">
+              <Info className="h-4 w-4 shrink-0 mt-0.5 text-gold-600" />
+              <p>
+                Tapping <strong>Send on WhatsApp</strong> opens WhatsApp pre-filled to the
+                customer&apos;s number — tap <strong>Send</strong> inside WhatsApp to deliver. (For
+                silent background sending, configure a WhatsApp Business Cloud API backend webhook.)
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-2.5 border-t border-cream-200 pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <button
+                type="button"
+                onClick={handleCopyWaMessage}
+                className="btn-outline !text-xs"
+              >
+                {copiedMsg ? (
+                  <>
+                    <Check className="h-4 w-4 text-emerald-700" />
+                    Copied!
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-4 w-4" />
+                    Copy Message
+                  </>
+                )}
+              </button>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWaPrompt(null)}
+                  className="btn-outline !text-xs"
+                >
+                  Close
+                </button>
+                <a
+                  href={buildCustomerWhatsAppUrl(waPrompt.order, waPrompt.message, waPrompt.phone)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={handleMarkWaSent}
+                  className="btn-gold !text-xs"
+                >
+                  <Send className="h-4 w-4" />
+                  Send on WhatsApp Now
+                </a>
+              </div>
+            </div>
+          </div>
+        )}
       </AdminModal>
     </div>
   )
