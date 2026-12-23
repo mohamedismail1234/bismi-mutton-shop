@@ -4,7 +4,7 @@ import { Lock, User, Eye, EyeOff, ArrowLeft, ShieldAlert, Loader2 } from 'lucide
 import { motion } from 'framer-motion'
 import BrandLogo from '../../components/BrandLogo'
 import { SITE_CONFIG } from '../../data/siteConfig'
-import { getApiBaseUrl } from '../../services/whatsappService'
+import { getApiBaseUrl } from '../../services/emailService'
 
 // Fallback credentials used ONLY when VITE_API_BASE_URL is unset (static browser-local mode).
 const LOCAL_ADMIN_USER = 'admin'
@@ -160,15 +160,14 @@ export default function AdminLogin({ onLogin }) {
               {apiBase ? (
                 <>
                   <strong className="text-forest-900">Connected Backend:</strong> Sign-in is
-                  verified by your Node.js server with automatic Meta WhatsApp Cloud API delivery
-                  enabled.
+                  verified by your Node.js server with automatic order confirmation emails enabled.
                 </>
               ) : (
                 <>
                   <strong className="text-forest-900">Local Mode Notice:</strong> Changes are saved
                   in this browser&apos;s storage and immediately update {SITE_CONFIG.businessName}{' '}
-                  in the same browser. Set <code>VITE_API_BASE_URL</code> to enable silent WhatsApp
-                  Cloud API delivery.
+                  in the same browser. Set <code>VITE_API_BASE_URL</code> to enable automatic email
+                  confirmations.
                 </>
               )}
             </div>

@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import express from 'express'
 import cors from 'cors'
 import rateLimit from 'express-rate-limit'
-import { isWhatsAppConfigured, sendWhatsAppCloudMessage } from './whatsappClient.js'
+import { isEmailConfigured, sendOrderConfirmationEmail } from './emailClient.js'
 
 const app = express()
 const PORT = Number(process.env.PORT) || 5050
@@ -26,7 +26,6 @@ if (!process.env.SERVER_TOKEN_SECRET) {
 app.use(
   cors({
     origin(origin, callback) {
-      // Allow non-browser requests (curl, Meta webhook) or configured origins
       if (!origin || ALLOWED_ORIGINS.includes(origin)) {
         return callback(null, true)
       }
@@ -36,13 +35,21 @@ app.use(
 )
 app.use(express.json({ limit: '100kb' }))
 
-// Rate limit auth & outbound messaging endpoints
+// Rate limit auth & outbound email endpoints
 const apiLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
   message: { ok: false, error: 'Too many requests. Please wait a minute and try again.' },
+})
+
+const bookingEmailLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: 'Too many booking email requests. Please wait a few minutes.' },
 })
 
 const loginLimiter = rateLimit({
@@ -93,9 +100,8 @@ function requireAdminAuth(req, res, next) {
 app.get('/api/health', (_req, res) => {
   res.json({
     ok: true,
-    service: 'bismi-mutton-whatsapp-server',
-    whatsappConfigured: isWhatsAppConfigured(),
-    mode: (process.env.WHATSAPP_MODE || 'template').toLowerCase(),
+    service: 'bismi-mutton-email-server',
+    emailConfigured: isEmailConfigured(),
     authConfigured: Boolean(process.env.ADMIN_USERNAME && process.env.ADMIN_PASSWORD),
   })
 })
@@ -133,9 +139,35 @@ app.post('/api/admin/login', loginLimiter, (req, res) => {
   return res.json({ ok: true, token, expiresInMs: TOKEN_TTL_MS })
 })
 
-// Protected endpoint: sends silent WhatsApp notification via Meta Cloud API
-app.post('/api/whatsapp/send-order-notification', apiLimiter, requireAdminAuth, async (req, res) => {
-  const { to, reference, customerName, status, pickupText, amountText, message } = req.body || {}
+// Public endpoint (rate-limited): sends "Booking Request Received" email when customer provides optional email
+app.post('/api/email/booking-received', bookingEmailLimiter, async (req, res) => {
+  const { to, reference, customerName, pickupText, amountText, items } = req.body || {}
+
+  if (!to || !reference) {
+    return res.status(400).json({ ok: false, error: 'Missing required fields: to and reference.' })
+  }
+
+  try {
+    const result = await sendOrderConfirmationEmail({
+      to,
+      reference,
+      customerName: customerName || 'Customer',
+      status: 'Pending Shop Confirmation',
+      pickupText,
+      amountText,
+      items: Array.isArray(items) ? items : [],
+    })
+    console.log(`[email] Sent booking received email for ${reference} -> ${result.to}`)
+    return res.json({ ok: true, ...result })
+  } catch (err) {
+    console.error(`[email] Booking email failed for ${reference}:`, err.message)
+    return res.status(err.statusCode || 502).json({ ok: false, error: err.message })
+  }
+})
+
+// Protected admin endpoint: sends automatic Order Confirmation / Status Update email to customer
+app.post('/api/email/send-order-notification', apiLimiter, requireAdminAuth, async (req, res) => {
+  const { to, reference, customerName, status, pickupText, amountText, shopNote, items } = req.body || {}
 
   if (!to || !reference || !status) {
     return res.status(400).json({
@@ -145,56 +177,25 @@ app.post('/api/whatsapp/send-order-notification', apiLimiter, requireAdminAuth, 
   }
 
   try {
-    const result = await sendWhatsAppCloudMessage({
+    const result = await sendOrderConfirmationEmail({
       to,
       reference,
       customerName: customerName || 'Customer',
       status,
-      pickupText: pickupText || 'As scheduled',
-      amountText: amountText || 'Confirmed in store',
-      message: message || `Your BISMI MUTTON SHOP order ${reference} status is now: ${status}.`,
+      pickupText,
+      amountText,
+      shopNote,
+      items: Array.isArray(items) ? items : [],
     })
-    console.log(`[whatsapp] Sent ${status} notification for ${reference} -> ${result.to} (id: ${result.messageId})`)
+    console.log(`[email] Sent ${status} email for ${reference} -> ${result.to} (id: ${result.messageId})`)
     return res.json({ ok: true, ...result })
   } catch (err) {
-    console.error(`[whatsapp] Failed for ${reference}:`, err.message)
-    return res.status(err.statusCode || 502).json({
-      ok: false,
-      error: err.message,
-      metaError: err.metaError || undefined,
-    })
+    console.error(`[email] Failed for ${reference}:`, err.message)
+    return res.status(err.statusCode || 502).json({ ok: false, error: err.message })
   }
-})
-
-// Meta Webhook verification (GET challenge)
-app.get('/api/whatsapp/webhook', (req, res) => {
-  const verifyToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN
-  const mode = req.query['hub.mode']
-  const token = req.query['hub.verify_token']
-  const challenge = req.query['hub.challenge']
-
-  if (verifyToken && mode === 'subscribe' && token === verifyToken) {
-    return res.status(200).send(challenge)
-  }
-  return res.sendStatus(403)
-})
-
-// Meta Webhook event receiver (logs sent/delivered/read/failed receipts)
-app.post('/api/whatsapp/webhook', (req, res) => {
-  const statuses =
-    req.body?.entry?.[0]?.changes?.[0]?.value?.statuses || []
-  for (const s of statuses) {
-    console.log(`[webhook] id=${s.id} recipient=${s.recipient_id} status=${s.status}`)
-    if (s.errors?.length) {
-      console.error('[webhook] errors:', JSON.stringify(s.errors))
-    }
-  }
-  // Always return 200 quickly so Meta doesn't retry delivery
-  res.sendStatus(200)
 })
 
 app.listen(PORT, () => {
-  console.log(`BISMI WhatsApp server listening on http://localhost:${PORT}`)
-  console.log(`  WhatsApp configured: ${isWhatsAppConfigured()}`)
-  console.log(`  Message mode: ${(process.env.WHATSAPP_MODE || 'template').toLowerCase()}`)
+  console.log(`BISMI Email server listening on http://localhost:${PORT}`)
+  console.log(`  Email configured: ${isEmailConfigured()}`)
 })

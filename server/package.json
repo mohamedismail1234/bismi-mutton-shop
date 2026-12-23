@@ -1,9 +1,9 @@
 {
-  "name": "bismi-mutton-whatsapp-server",
+  "name": "bismi-mutton-email-server",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Node.js backend for BISMI MUTTON SHOP — sends silent automatic WhatsApp notifications via Meta WhatsApp Cloud API.",
+  "description": "Node.js backend for BISMI MUTTON SHOP — sends automatic order confirmation and status update emails via SMTP.",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
@@ -16,6 +16,7 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "express-rate-limit": "^7.5.0"
+    "express-rate-limit": "^7.5.0",
+    "nodemailer": "^7.0.13"
   }
 }

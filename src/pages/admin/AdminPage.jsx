@@ -26,7 +26,7 @@ import AdminNutritionTab from '../../components/admin/AdminNutritionTab'
 import AdminOrdersTab from '../../components/admin/AdminOrdersTab'
 import { useStore } from '../../hooks/useStore'
 import { SITE_CONFIG } from '../../data/siteConfig'
-import { ADMIN_TOKEN_STORAGE_KEY, getApiBaseUrl } from '../../services/whatsappService'
+import { ADMIN_TOKEN_STORAGE_KEY, getApiBaseUrl } from '../../services/emailService'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 
 const AUTH_SESSION_KEY = 'bismi_admin_authenticated_v1'
@@ -358,7 +358,7 @@ export default function AdminPage() {
                   {
                     id: 'orders',
                     title: 'Manage Orders',
-                    desc: 'Review bookings, confirm prices, message on WhatsApp.',
+                    desc: 'Review bookings, confirm prices, send email confirmations.',
                     count: `${stats.pendingOrders} Pending`,
                     icon: ClipboardList,
                   },

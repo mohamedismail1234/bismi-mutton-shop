@@ -11,6 +11,7 @@ import {
   Info,
   Loader2,
   RotateCcw,
+  Mail,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { getUnitPrice } from '../data/products'
@@ -21,6 +22,7 @@ import {
   buildBookingWhatsAppUrl,
   getSavedBookings,
 } from '../services/bookingService'
+import { sendBookingReceivedEmail } from '../services/emailService'
 
 const PICKUP_SLOTS = [
   '6:00 AM – 7:30 AM',
@@ -88,6 +90,7 @@ export default function BookingForm({ initialCut = null }) {
       customerName: '',
       mobile: '',
       whatsappNumber: '',
+      email: '',
       preferredDate: today,
       preferredTime: PICKUP_SLOTS[1],
       instructions: '',
@@ -188,6 +191,7 @@ export default function BookingForm({ initialCut = null }) {
       customerName: formValues.customerName.trim(),
       mobile: formValues.mobile.trim(),
       whatsappNumber: formValues.whatsappNumber.trim(),
+      email: formValues.email.trim(),
       preferredDate: formValues.preferredDate,
       preferredTime: formValues.preferredTime,
       instructions: formValues.instructions.trim(),
@@ -203,8 +207,12 @@ export default function BookingForm({ initialCut = null }) {
       estimatedTotal,
     })
 
+    const emailResult = saved.email
+      ? await sendBookingReceivedEmail(saved)
+      : { sent: false, mode: 'skipped' }
+
     refreshOrders()
-    setConfirmation(saved)
+    setConfirmation({ ...saved, bookingEmailSent: emailResult.sent })
     setRecentBookings(getSavedBookings().slice(0, 3))
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -216,6 +224,7 @@ export default function BookingForm({ initialCut = null }) {
       customerName: '',
       mobile: '',
       whatsappNumber: '',
+      email: '',
       preferredDate: today,
       preferredTime: PICKUP_SLOTS[1],
       instructions: '',
@@ -240,8 +249,11 @@ export default function BookingForm({ initialCut = null }) {
               Booking Request Received!
             </h2>
             <p className="mt-2 text-sm text-cream-100/85">
-              Please share your order details on WhatsApp so our shop can confirm availability and
-              today&apos;s final price.
+              {confirmation.bookingEmailSent
+                ? `We emailed your booking summary to ${confirmation.email}. You will receive another email once our shop confirms your order.`
+                : confirmation.email
+                  ? `Your booking is saved. We will send your confirmation update to ${confirmation.email} once approved by our shop.`
+                  : 'Please share your order details on WhatsApp so our shop can confirm availability and today’s final price.'}
             </p>
             <div className="mt-5 inline-flex flex-col items-center rounded-xl border border-gold-400/40 bg-forest-950/60 px-6 py-3">
               <span className="text-[10px] font-bold uppercase tracking-[0.2em] text-gold-400">
@@ -262,6 +274,9 @@ export default function BookingForm({ initialCut = null }) {
                 <p className="text-sm text-ink-700">Mobile: {confirmation.mobile}</p>
                 {confirmation.whatsappNumber && (
                   <p className="text-sm text-ink-700">WhatsApp: {confirmation.whatsappNumber}</p>
+                )}
+                {confirmation.email && (
+                  <p className="text-sm text-ink-700">Email: {confirmation.email}</p>
                 )}
               </div>
               <div>
@@ -547,6 +562,35 @@ export default function BookingForm({ initialCut = null }) {
             </div>
 
             <div>
+              <label htmlFor="bk-email" className="field-label">
+                Email Address{' '}
+                <span className="text-ink-400 font-normal normal-case">(optional)</span>
+              </label>
+              <div className="relative">
+                <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-400" />
+                <input
+                  id="bk-email"
+                  type="email"
+                  placeholder="you@example.com"
+                  className={`field-input !pl-10 ${errors.email ? '!border-red-500' : ''}`}
+                  {...register('email', {
+                    validate: (value) =>
+                      !value ||
+                      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) ||
+                      'Enter a valid email address.',
+                  })}
+                />
+              </div>
+              <p className="mt-1.5 text-xs font-medium text-forest-800">
+                Email is best for notifications — add it to receive instant order confirmation.
+              </p>
+              {errors.email && (
+                <p className="mt-1 text-xs font-medium text-red-600">{errors.email.message}</p>
+              )}
+            </div>
+
+            <div className="sm:col-span-2 grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <div>
               <label htmlFor="bk-date" className="field-label">
                 Preferred Booking Date <span className="text-red-600">*</span>
               </label>
@@ -565,7 +609,7 @@ export default function BookingForm({ initialCut = null }) {
               )}
             </div>
 
-            <div className="sm:col-span-2">
+            <div>
               <label htmlFor="bk-time" className="field-label">
                 Preferred Pickup Time <span className="text-red-600">*</span>
               </label>
@@ -583,6 +627,7 @@ export default function BookingForm({ initialCut = null }) {
                   ))}
                 </select>
               </div>
+            </div>
             </div>
 
             <div className="sm:col-span-2">

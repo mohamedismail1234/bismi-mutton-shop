@@ -64,11 +64,12 @@ src/
   - **Meat Prices & Cuts**: Inline price editing, stock status toggle (`In Stock` / `Out of Stock`), show/hide on Home, and add/edit/delete cuts.
   - **Gallery Posts**: Upload local images (auto-compressed) or paste URLs, categorize, edit captions, and delete photos.
   - **Nutrition Posts**: Edit per-100g metrics, overview, vitamins/minerals tags, benefits, balanced diet tips, or add/delete guides.
-  - **Order Management**: Search/filter bookings submitted from `/booking`, change status, set confirmed final prices and shop notes, send WhatsApp updates, add walk-in/phone orders, and export CSV.
+  - **Order Management**: Search/filter bookings submitted from `/booking`, change status, set confirmed final prices and shop notes, send automatic confirmation emails (via `/server` SMTP backend), add walk-in/phone orders, and export CSV.
 - **Note**: Admin changes and orders currently persist in browser `localStorage` (with cross-tab sync). For shared multi-device updates and production-grade authentication, connect a backend database API.
 
 ## Notes
 
 - Prices shown are **editable sample prices**; final availability and daily market rates are confirmed by the shop.
-- No online payment is collected; booking requests generate a unique reference and a pre-filled WhatsApp message to `8012222008`.
+- No online payment is collected; booking requests generate a unique reference, offer an optional email field (*"Email is best for notifications"*), and provide a manual WhatsApp share link to `8012222008`.
+- See `server/README.md` to configure the Node.js SMTP backend for automatic email confirmations.
 - Nutrition figures are approximate reference estimates per 100 g raw edible portion (USDA / small-ruminant reference ranges) for educational awareness only.

@@ -83,6 +83,7 @@ export function buildBookingWhatsAppUrl(booking) {
     `Name: ${booking.customerName}`,
     `Mobile: ${booking.mobile}`,
     booking.whatsappNumber ? `WhatsApp: ${booking.whatsappNumber}` : null,
+    booking.email ? `Email: ${booking.email}` : null,
     '',
     `*Order Items*`,
     itemLines,
