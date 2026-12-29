@@ -28,10 +28,20 @@ import {
 const app = express()
 const PORT = Number(process.env.PORT) || 5050
 
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'http://localhost:5173')
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean)
+if (process.env.VERCEL) {
+  app.set('trust proxy', 1)
+}
+
+const ALLOWED_ORIGINS = [
+  ...(process.env.ALLOWED_ORIGINS || 'http://localhost:5173')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+  ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
+  ...(process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`]
+    : []),
+]
 
 const TOKEN_SECRET =
   process.env.SERVER_TOKEN_SECRET || crypto.randomBytes(32).toString('hex')
@@ -77,6 +87,16 @@ app.use(
   })
 )
 app.use(express.json({ limit: '2mb' }))
+
+app.use(async (_req, res, next) => {
+  try {
+    await initDataStore()
+    return next()
+  } catch (err) {
+    console.error('[db:init] error:', err)
+    return res.status(500).json({ ok: false, error: 'Database initialization failed.' })
+  }
+})
 
 // Rate limit auth & outbound email endpoints
 const apiLimiter = rateLimit({
@@ -771,7 +791,11 @@ async function start() {
   })
 }
 
-start().catch((err) => {
-  console.error('Failed to start BISMI server:', err)
-  process.exit(1)
-})
+if (!process.env.VERCEL) {
+  start().catch((err) => {
+    console.error('Failed to start BISMI server:', err)
+    process.exit(1)
+  })
+}
+
+export default app

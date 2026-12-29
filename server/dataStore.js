@@ -5,11 +5,12 @@ import mongoose from 'mongoose'
 import { CustomerModel, OrderModel, SupportTicketModel } from './models.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const DATA_DIR = path.join(__dirname, 'data')
+const DATA_DIR = process.env.VERCEL ? '/tmp/bismi-data' : path.join(__dirname, 'data')
 const DB_FILE = path.join(DATA_DIR, 'db.json')
 
 let dbMode = 'json'
 let writeQueue = Promise.resolve()
+let initPromise = null
 
 function createEmptyDb() {
   return {
@@ -24,27 +25,41 @@ export function getDbMode() {
 }
 
 export async function initDataStore() {
-  const mongoUri = (process.env.MONGODB_URI || '').trim()
-  if (mongoUri) {
-    try {
-      await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 5000 })
-      dbMode = 'mongodb'
-      console.log('  Database: MongoDB connected via Mongoose')
-      return dbMode
-    } catch (err) {
-      console.warn(`[warn] MongoDB connection failed (${err.message}). Falling back to local JSON store.`)
-    }
+  if (dbMode === 'mongodb' && mongoose.connection.readyState === 1) {
+    return dbMode
+  }
+  if (initPromise) {
+    return initPromise
   }
 
-  dbMode = 'json'
-  await fs.mkdir(DATA_DIR, { recursive: true })
-  try {
-    await fs.access(DB_FILE)
-  } catch {
-    await fs.writeFile(DB_FILE, JSON.stringify(createEmptyDb(), null, 2), 'utf8')
-  }
-  console.log(`  Database: Local JSON store (${DB_FILE})`)
-  return dbMode
+  initPromise = (async () => {
+    const mongoUri = (process.env.MONGODB_URI || '').trim()
+    if (mongoUri) {
+      try {
+        await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10000 })
+        dbMode = 'mongodb'
+        console.log('  Database: MongoDB connected via Mongoose')
+        return dbMode
+      } catch (err) {
+        console.warn(`[warn] MongoDB connection failed (${err.message}). Falling back to local JSON store.`)
+      }
+    }
+
+    dbMode = 'json'
+    await fs.mkdir(DATA_DIR, { recursive: true })
+    try {
+      await fs.access(DB_FILE)
+    } catch {
+      await fs.writeFile(DB_FILE, JSON.stringify(createEmptyDb(), null, 2), 'utf8')
+    }
+    console.log(`  Database: Local JSON store (${DB_FILE})`)
+    return dbMode
+  })().catch((err) => {
+    initPromise = null
+    throw err
+  })
+
+  return initPromise
 }
 
 async function readJsonDb() {
