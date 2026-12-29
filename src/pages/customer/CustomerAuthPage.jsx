@@ -7,16 +7,11 @@ import { SITE_CONFIG } from '../../data/siteConfig'
 import { useCustomerAuth } from '../../hooks/useCustomerAuth'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
 import { buildOAuthStartUrl, fetchOAuthProviders } from '../../services/customerService'
-import {
-  FacebookIcon,
-  GoogleIcon,
-  InstagramIcon,
-} from '../../components/customer/SocialProviderIcons'
+import { FacebookIcon, GoogleIcon } from '../../components/customer/SocialProviderIcons'
 
 const PROVIDER_ENV_HINT = {
   google: 'GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET',
   facebook: 'FACEBOOK_APP_ID & FACEBOOK_APP_SECRET',
-  instagram: 'INSTAGRAM_APP_ID & INSTAGRAM_APP_SECRET',
 }
 
 export default function CustomerAuthPage() {
@@ -41,7 +36,7 @@ export default function CustomerAuthPage() {
   const [oauthCompleting, setOauthCompleting] = useState(() =>
     window.location.hash.includes('oauth_token=')
   )
-  const [providers, setProviders] = useState({ google: false, facebook: false, instagram: false })
+  const [providers, setProviders] = useState({ google: false, facebook: false })
   const [providersLoaded, setProvidersLoaded] = useState(false)
 
   useEffect(() => {
@@ -111,12 +106,7 @@ export default function CustomerAuthPage() {
   const handleSocialLogin = (provider) => {
     setError('')
     if (providersLoaded && !providers[provider]) {
-      const label =
-        provider === 'google'
-          ? 'Google (Gmail)'
-          : provider === 'facebook'
-            ? 'Facebook'
-            : 'Instagram'
+      const label = provider === 'google' ? 'Google (Gmail)' : 'Facebook'
       setError(
         `${label} login is not configured yet. Add ${PROVIDER_ENV_HINT[provider]} in Vercel Environment Variables (or server/.env) and redeploy.`
       )
@@ -223,8 +213,8 @@ export default function CustomerAuthPage() {
                 Track Orders &amp; Manage Your Fresh Cuts Easily
               </h1>
               <p className="mt-4 text-sm leading-relaxed text-white/80">
-                Sign in with Google (Gmail), Facebook, Instagram, or your mobile number to view
-                order history, track preparation status, download invoices, and reorder in one click.
+                Sign in with Google (Gmail), Facebook, or your mobile number to view order history,
+                track preparation status, download invoices, and reorder in one click.
               </p>
             </div>
 
@@ -403,7 +393,7 @@ export default function CustomerAuthPage() {
             </div>
 
             {/* Social Login Buttons */}
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => handleSocialLogin('google')}
@@ -420,15 +410,6 @@ export default function CustomerAuthPage() {
               >
                 <FacebookIcon className="h-4 w-4 shrink-0 text-white" />
                 <span>Facebook</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleSocialLogin('instagram')}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#833AB4] via-[#E1306C] to-[#F77737] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-all hover:opacity-95"
-              >
-                <InstagramIcon className="h-4 w-4 shrink-0 text-white" />
-                <span>Instagram</span>
               </button>
             </div>
 
