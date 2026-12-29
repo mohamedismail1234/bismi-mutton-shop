@@ -20,7 +20,6 @@ import { fetchAdminCustomers, fetchAdminLoginLogs } from '../../services/custome
 import {
   FacebookIcon,
   GoogleIcon,
-  InstagramIcon,
   ProviderBadge,
 } from '../customer/SocialProviderIcons'
 
@@ -28,7 +27,6 @@ const PROVIDER_FILTERS = [
   { id: 'all', label: 'All Providers' },
   { id: 'google', label: 'Google / Gmail' },
   { id: 'facebook', label: 'Facebook' },
-  { id: 'instagram', label: 'Instagram' },
   { id: 'local', label: 'Mobile / Email' },
 ]
 
@@ -62,11 +60,10 @@ export default function AdminCustomersTab({ onNotify }) {
   const [loading, setLoading] = useState(Boolean(adminToken))
   const [error, setError] = useState('')
   const [customers, setCustomers] = useState([])
-  const [summary, setSummary] = useState({ total: 0, google: 0, facebook: 0, instagram: 0, local: 0 })
+  const [summary, setSummary] = useState({ total: 0, google: 0, facebook: 0, local: 0 })
   const [oauthProviders, setOauthProviders] = useState({
     google: false,
     facebook: false,
-    instagram: false,
   })
   const [logs, setLogs] = useState([])
 
@@ -189,8 +186,8 @@ export default function AdminCustomersTab({ onNotify }) {
           Server Admin Sign-In Required
         </h2>
         <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-ink-600">
-          Customer accounts and Google / Facebook / Instagram login records are stored in your
-          database on the server. Please sign out and sign in again with your backend{' '}
+          Customer accounts and Google / Facebook login records are stored in your database on the
+          server. Please sign out and sign in again with your backend{' '}
           <code>ADMIN_USERNAME</code> and <code>ADMIN_PASSWORD</code> to view live records.
         </p>
       </div>
@@ -206,7 +203,7 @@ export default function AdminCustomersTab({ onNotify }) {
             Customer Logins
           </h2>
           <p className="mt-0.5 text-xs text-ink-500">
-            View customers registered via Google (Gmail), Facebook, Instagram, or Mobile / Email.
+            View customers registered via Google (Gmail), Facebook, or Mobile / Email.
           </p>
         </div>
 
@@ -231,7 +228,7 @@ export default function AdminCustomersTab({ onNotify }) {
       </div>
 
       {/* KPI Summary Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="surface-card p-4">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-ink-500">
             <span>Total</span>
@@ -255,13 +252,6 @@ export default function AdminCustomersTab({ onNotify }) {
         </div>
         <div className="surface-card p-4">
           <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-ink-500">
-            <span>Instagram</span>
-            <InstagramIcon className="h-4 w-4 text-[#E1306C]" />
-          </div>
-          <p className="mt-2 font-serif text-3xl font-bold text-pink-700">{summary.instagram}</p>
-        </div>
-        <div className="surface-card p-4 col-span-2 sm:col-span-1">
-          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-ink-500">
             <span>Local</span>
             <User className="h-4 w-4 text-gold-600" />
           </div>
@@ -275,7 +265,6 @@ export default function AdminCustomersTab({ onNotify }) {
         {[
           { key: 'google', label: 'Google' },
           { key: 'facebook', label: 'Facebook' },
-          { key: 'instagram', label: 'Instagram' },
         ].map((p) => {
           const active = oauthProviders[p.key]
           return (

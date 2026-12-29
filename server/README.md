@@ -84,7 +84,7 @@ Set `MONGODB_URI` in `server/.env` to persist customers, orders, and support tic
   - `GET /api/customer/support`
   - `POST /api/customer/support` (also sends an SMTP notification if SMTP is configured)
 
-## 5. Social Login (Google / Gmail, Facebook, Instagram) & Admin Logins View
+## 5. Social Login (Google / Gmail, Facebook) & Admin Logins View
 
 Add the provider credentials to `server/.env` (and Vercel Environment Variables). Leave any provider blank to keep it disabled until ready:
 
@@ -92,10 +92,9 @@ Add the provider credentials to `server/.env` (and Vercel Environment Variables)
 | --- | --- | --- |
 | **Google (Gmail)** | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `https://<your-domain>/api/customer/auth/oauth/google/callback` |
 | **Facebook** | `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET` | `https://<your-domain>/api/customer/auth/oauth/facebook/callback` |
-| **Instagram** *(Business / Creator API)* | `INSTAGRAM_APP_ID`, `INSTAGRAM_APP_SECRET` | `https://<your-domain>/api/customer/auth/oauth/instagram/callback` |
 
-- Customer profiles are stored in **`customers`** (with `authProvider`, `lastLoginProvider`, `lastLoginAt`, `loginCount`, `googleId`/`facebookId`/`instagramId`, and `socialUsername`).
-- Every login event (Local, Google, Facebook, Instagram) is recorded in **`customer_logins`**.
+- Customer profiles are stored in **`customers`** (with `authProvider`, `lastLoginProvider`, `lastLoginAt`, `loginCount`, and `googleId`/`facebookId`).
+- Every login event (Local, Google, Facebook) is recorded in **`customer_logins`**.
 - **Admin Endpoints** (protected by admin Bearer token):
   - `GET /api/admin/customers` — lists all customers + provider counts
   - `GET /api/admin/login-logs` — lists customer login history (newest first)

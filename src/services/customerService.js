@@ -127,9 +127,9 @@ export async function submitCustomerSupportTicket(payload) {
 export async function fetchOAuthProviders() {
   try {
     const { data } = await apiClient.get('/api/customer/auth/providers')
-    return data?.providers || { google: false, facebook: false, instagram: false }
+    return data?.providers || { google: false, facebook: false }
   } catch {
-    return { google: false, facebook: false, instagram: false }
+    return { google: false, facebook: false }
   }
 }
 
@@ -155,8 +155,8 @@ export async function fetchAdminCustomers({ token, provider = 'all', search = ''
     if (!data?.ok) throw new Error(data?.error || 'Failed to load customers.')
     return {
       customers: data.customers || [],
-      summary: data.summary || { total: 0, google: 0, facebook: 0, instagram: 0, local: 0 },
-      oauthProviders: data.oauthProviders || { google: false, facebook: false, instagram: false },
+      summary: data.summary || { total: 0, google: 0, facebook: 0, local: 0 },
+      oauthProviders: data.oauthProviders || { google: false, facebook: false },
     }
   } catch (err) {
     throw new Error(extractApiError(err, 'Failed to load customer accounts.'))

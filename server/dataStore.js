@@ -115,7 +115,6 @@ function toPlain(doc) {
 const PROVIDER_ID_FIELD = {
   google: 'googleId',
   facebook: 'facebookId',
-  instagram: 'instagramId',
 }
 
 // ---------- Customers ----------
@@ -168,7 +167,6 @@ export async function createCustomer(customerData) {
     authProvider: customerData.authProvider || 'local',
     googleId: customerData.googleId || '',
     facebookId: customerData.facebookId || '',
-    instagramId: customerData.instagramId || '',
     socialUsername: customerData.socialUsername || '',
     lastLoginAt: customerData.lastLoginAt || now,
     lastLoginProvider: customerData.lastLoginProvider || customerData.authProvider || 'local',

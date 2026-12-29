@@ -558,7 +558,7 @@ app.post('/api/customer/auth/login', loginLimiter, async (req, res) => {
   }
 })
 
-// ---------- Social OAuth Login (Google / Facebook / Instagram) ----------
+// ---------- Social OAuth Login (Google / Facebook) ----------
 
 app.get('/api/customer/auth/providers', apiLimiter, (_req, res) => {
   return res.json({ ok: true, providers: getConfiguredOAuthProviders() })
@@ -680,7 +680,6 @@ app.get('/api/customer/auth/oauth/:provider/callback', loginLimiter, async (req,
         loginCount: 1,
         googleId: provider === 'google' ? profile.providerId : '',
         facebookId: provider === 'facebook' ? profile.providerId : '',
-        instagramId: provider === 'instagram' ? profile.providerId : '',
         socialUsername: profile.socialUsername || '',
         profilePicture: profile.profilePicture || '',
         deliveryAddress: '',
@@ -720,7 +719,6 @@ app.get('/api/admin/customers', apiLimiter, requireAdminAuth, async (req, res) =
       total: allCustomers.length,
       google: allCustomers.filter((c) => c.authProvider === 'google' || c.googleId).length,
       facebook: allCustomers.filter((c) => c.authProvider === 'facebook' || c.facebookId).length,
-      instagram: allCustomers.filter((c) => c.authProvider === 'instagram' || c.instagramId).length,
       local: allCustomers.filter((c) => (c.authProvider || 'local') === 'local').length,
     }
 
@@ -731,8 +729,7 @@ app.get('/api/admin/customers', apiLimiter, requireAdminAuth, async (req, res) =
             (c.authProvider || 'local') === providerFilter ||
             c.lastLoginProvider === providerFilter ||
             (providerFilter === 'google' && Boolean(c.googleId)) ||
-            (providerFilter === 'facebook' && Boolean(c.facebookId)) ||
-            (providerFilter === 'instagram' && Boolean(c.instagramId))
+            (providerFilter === 'facebook' && Boolean(c.facebookId))
           if (!matchesProvider) return false
         }
         if (query) {
@@ -757,7 +754,6 @@ app.get('/api/admin/customers', apiLimiter, requireAdminAuth, async (req, res) =
           c.passwordHash ? 'local' : null,
           c.googleId ? 'google' : null,
           c.facebookId ? 'facebook' : null,
-          c.instagramId ? 'instagram' : null,
         ].filter(Boolean),
       }))
 

@@ -26,19 +26,18 @@ const customerSchema = new mongoose.Schema(
   {
     customerId: { type: String, required: true, unique: true, index: true },
     fullName: { type: String, required: true, trim: true },
-    // Optional for social login customers (Google / Facebook / Instagram)
+    // Optional for social login customers (Google / Facebook)
     mobile: { type: String, default: '', trim: true },
     email: { type: String, default: '', trim: true, lowercase: true },
     passwordHash: { type: String, default: '' },
     passwordSalt: { type: String, default: '' },
     authProvider: {
       type: String,
-      enum: ['local', 'google', 'facebook', 'instagram'],
+      enum: ['local', 'google', 'facebook'],
       default: 'local',
     },
     googleId: { type: String, default: '' },
     facebookId: { type: String, default: '' },
-    instagramId: { type: String, default: '' },
     socialUsername: { type: String, default: '', trim: true },
     profilePicture: { type: String, default: '' },
     deliveryAddress: { type: String, default: '', trim: true },
@@ -49,7 +48,7 @@ const customerSchema = new mongoose.Schema(
     lastLoginAt: { type: String, default: '' },
     lastLoginProvider: {
       type: String,
-      enum: ['local', 'google', 'facebook', 'instagram'],
+      enum: ['local', 'google', 'facebook'],
       default: 'local',
     },
     loginCount: { type: Number, default: 1 },
@@ -70,10 +69,6 @@ customerSchema.index(
   { facebookId: 1 },
   { unique: true, partialFilterExpression: { facebookId: { $gt: '' } }, name: 'facebookId_unique_nonempty' }
 )
-customerSchema.index(
-  { instagramId: 1 },
-  { unique: true, partialFilterExpression: { instagramId: { $gt: '' } }, name: 'instagramId_unique_nonempty' }
-)
 
 const loginLogSchema = new mongoose.Schema(
   {
@@ -86,7 +81,7 @@ const loginLogSchema = new mongoose.Schema(
     profilePicture: { type: String, default: '' },
     provider: {
       type: String,
-      enum: ['local', 'google', 'facebook', 'instagram'],
+      enum: ['local', 'google', 'facebook'],
       default: 'local',
       index: true,
     },

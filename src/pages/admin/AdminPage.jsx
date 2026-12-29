@@ -368,7 +368,7 @@ export default function AdminPage() {
                   {
                     id: 'customers',
                     title: 'Customer Logins',
-                    desc: 'View Google, Facebook, Instagram & mobile login data.',
+                    desc: 'View Google, Facebook & mobile login data.',
                     count: 'Live DB',
                     icon: Users,
                   },
