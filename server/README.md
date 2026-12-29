@@ -66,7 +66,25 @@ VITE_API_BASE_URL=http://localhost:5050
 - When a customer submits a booking with an optional email address, `POST /api/email/booking-received` sends a **Booking Request Received** email.
 - When an admin updates an order status in `/admin` to **`Confirmed`**, **`Ready for Pickup`**, **`Completed`**, or **`Cancelled`**, `POST /api/email/send-order-notification` sends the formatted HTML confirmation email automatically (with a `mailto:` fallback modal if SMTP isn't configured or fails).
 
+## 4. Customer Dashboard API & Persistence
+
+Set `MONGODB_URI` in `server/.env` to persist customers, orders, and support tickets in **MongoDB** (Mongoose models in `server/models.js`). If `MONGODB_URI` is left blank, the server automatically uses a local atomic JSON file at `server/data/db.json` (gitignored) so all endpoints work out of the box.
+
+- **Auth** (password hashed with `crypto.scryptSync`, signed 7-day Bearer token):
+  - `POST /api/customer/auth/register`
+  - `POST /api/customer/auth/login`
+  - `GET /api/customer/auth/me`
+- **Protected Customer Endpoints** (identity always derived from verified Bearer token, never from frontend-supplied IDs):
+  - `GET /api/customer/profile`
+  - `PUT /api/customer/profile`
+  - `GET /api/customer/orders` (optional `?status=pending|processing|delivered|cancelled` & `?search=`)
+  - `POST /api/customer/orders`
+  - `GET /api/customer/orders/:orderId`
+  - `PUT /api/customer/orders/:orderId/cancel` (allowed in `Order Placed`, `Order Confirmed`, `Preparing Your Order`)
+  - `GET /api/customer/support`
+  - `POST /api/customer/support` (also sends an SMTP notification if SMTP is configured)
+
 ## Security Notes
 
-- Never commit `server/.env` or paste `SMTP_PASS` in chat.
+- Never commit `server/.env`, `server/data/`, or paste `SMTP_PASS` in chat.
 - Always use a strong `ADMIN_PASSWORD` and random `SERVER_TOKEN_SECRET` before deploying publicly.

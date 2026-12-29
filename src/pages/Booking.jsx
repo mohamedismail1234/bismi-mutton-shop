@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { ShieldCheck, PhoneCall, MessageCircle } from 'lucide-react'
 import BookingForm from '../components/BookingForm'
 import { SITE_CONFIG } from '../data/siteConfig'
@@ -6,7 +6,14 @@ import { useDocumentTitle } from '../hooks/useDocumentTitle'
 
 export default function Booking() {
   const [searchParams] = useSearchParams()
+  const location = useLocation()
   const initialCut = searchParams.get('cut')
+  const reorderItems = Array.isArray(location.state?.reorderItems)
+    ? location.state.reorderItems
+    : null
+  const formKey = reorderItems
+    ? `reorder-${reorderItems.map((i) => `${i.productId}-${i.quantity}-${i.unit}`).join('|')}`
+    : initialCut || 'default'
 
   useDocumentTitle(
     'Book Fresh Mutton Online',
@@ -56,7 +63,7 @@ export default function Booking() {
       {/* Main Booking Section */}
       <section className="py-12 sm:py-16 bg-cream-100">
         <div className="container-bismi">
-          <BookingForm key={initialCut || 'default'} initialCut={initialCut} />
+          <BookingForm key={formKey} initialCut={initialCut} reorderItems={reorderItems} />
         </div>
       </section>
     </div>

@@ -227,3 +227,65 @@ export async function sendOrderConfirmationEmail(orderInput, env = process.env) 
     subject,
   }
 }
+
+export async function sendSupportTicketEmail(ticket, env = process.env) {
+  if (!isEmailConfigured(env)) {
+    return { sent: false, skipped: true }
+  }
+  const recipient = (env.SMTP_OWNER_BCC || env.SMTP_FROM_EMAIL || env.SMTP_USER || '').trim()
+  if (!isValidEmail(recipient)) {
+    return { sent: false, skipped: true }
+  }
+
+  const fromName = env.SMTP_FROM_NAME || SHOP_NAME
+  const fromEmail = env.SMTP_FROM_EMAIL || env.SMTP_USER
+  const subject = `${SHOP_NAME} — Support Ticket ${ticket.ticketId} (${ticket.issueCategory})`
+  const text = [
+    `New Customer Support Request`,
+    `Ticket ID: ${ticket.ticketId}`,
+    `Customer: ${ticket.customerName}`,
+    `Mobile: ${ticket.mobile}`,
+    ticket.orderId ? `Order ID: ${ticket.orderId}` : '',
+    `Category: ${ticket.issueCategory}`,
+    '',
+    `Message:`,
+    ticket.message,
+  ]
+    .filter(Boolean)
+    .join('\n')
+
+  const html = `
+<!doctype html>
+<html>
+  <body style="margin:0;padding:24px;background:#f5f5f7;font-family:Arial,Helvetica,sans-serif;color:#1f2937;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e5e7eb;">
+      <tr>
+        <td style="background:#5c111e;padding:20px 24px;color:#ffffff;">
+          <p style="margin:0;font-size:11px;letter-spacing:0.2em;color:#d8b970;text-transform:uppercase;font-weight:700;">${SHOP_NAME} Support</p>
+          <h2 style="margin:6px 0 0;font-size:20px;">Ticket ${escapeHtml(ticket.ticketId)}</h2>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:20px 24px;font-size:14px;line-height:1.6;">
+          <p style="margin:0 0 8px;"><strong>Customer:</strong> ${escapeHtml(ticket.customerName)}</p>
+          <p style="margin:0 0 8px;"><strong>Mobile:</strong> ${escapeHtml(ticket.mobile)}</p>
+          ${ticket.orderId ? `<p style="margin:0 0 8px;"><strong>Order ID:</strong> ${escapeHtml(ticket.orderId)}</p>` : ''}
+          <p style="margin:0 0 14px;"><strong>Category:</strong> ${escapeHtml(ticket.issueCategory)}</p>
+          <div style="padding:12px 14px;background:#f9fafb;border-left:3px solid #c5a255;border-radius:6px;white-space:pre-wrap;">${escapeHtml(ticket.message)}</div>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>`.trim()
+
+  const transporter = createTransporter(env)
+  const info = await transporter.sendMail({
+    from: `"${fromName}" <${fromEmail}>`,
+    to: recipient,
+    subject,
+    text,
+    html,
+  })
+  return { sent: true, messageId: info.messageId || null }
+}
+

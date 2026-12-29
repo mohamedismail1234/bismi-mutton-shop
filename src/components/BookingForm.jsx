@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import {
   Plus,
@@ -16,6 +17,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion'
 import { getUnitPrice } from '../data/products'
 import { useStore } from '../hooks/useStore'
+import { useCustomerAuth } from '../hooks/useCustomerAuth'
 import { SITE_CONFIG } from '../data/siteConfig'
 import {
   submitBookingRequest,
@@ -23,6 +25,7 @@ import {
   getSavedBookings,
 } from '../services/bookingService'
 import { sendBookingReceivedEmail } from '../services/emailService'
+import { createCustomerOrder } from '../services/customerService'
 
 const PICKUP_SLOTS = [
   '6:00 AM – 7:30 AM',
@@ -63,14 +66,32 @@ function formatTotalQuantity(items) {
   return parts.length > 0 ? parts.join(' + ') : '0'
 }
 
-export default function BookingForm({ initialCut = null }) {
+export default function BookingForm({ initialCut = null, reorderItems = null }) {
   const { products, refreshOrders } = useStore()
+  const { isAuthenticated, customer } = useCustomerAuth()
   const availableProducts = useMemo(() => {
     const active = products.filter((p) => p.available !== false)
     return active.length > 0 ? active : products
   }, [products])
 
   const [orderLines, setOrderLines] = useState(() => {
+    if (Array.isArray(reorderItems) && reorderItems.length > 0) {
+      const mapped = reorderItems
+        .map((item) => {
+          const found = availableProducts.find((p) => p.id === item.productId)
+          if (!found) return null
+          const allowedUnits = found.allowedUnits?.length ? found.allowedUnits : [found.unit]
+          const unit = allowedUnits.includes(item.unit) ? item.unit : found.unit
+          return {
+            lineId: `${found.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            productId: found.id,
+            unit,
+            quantity: Math.max(unit === 'Kg' ? 0.5 : 1, Number(item.quantity) || 1),
+          }
+        })
+        .filter(Boolean)
+      if (mapped.length > 0) return mapped
+    }
     const valid = initialCut && availableProducts.some((p) => p.id === initialCut)
     return [createOrderLine(availableProducts, valid ? initialCut : availableProducts[0]?.id)]
   })
@@ -87,10 +108,10 @@ export default function BookingForm({ initialCut = null }) {
     formState: { errors, isSubmitting },
   } = useForm({
     defaultValues: {
-      customerName: '',
-      mobile: '',
+      customerName: customer?.fullName || '',
+      mobile: customer?.mobile || '',
       whatsappNumber: '',
-      email: '',
+      email: customer?.email || '',
       preferredDate: today,
       preferredTime: PICKUP_SLOTS[1],
       instructions: '',
@@ -211,8 +232,34 @@ export default function BookingForm({ initialCut = null }) {
       ? await sendBookingReceivedEmail(saved)
       : { sent: false, mode: 'skipped' }
 
+    let syncedToAccount = false
+    if (isAuthenticated) {
+      try {
+        await createCustomerOrder({
+          reference: saved.reference,
+          email: saved.email,
+          items: enrichedItems.map((i) => ({
+            productId: i.productId,
+            name: i.name,
+            image: typeof i.image === 'string' && !i.image.startsWith('data:') ? i.image : '',
+            quantity: Number(i.quantity),
+            unit: i.unit,
+            unitPrice: i.unitPrice,
+            lineTotal: i.lineTotal,
+          })),
+          totalSummaryText,
+          preferredDate: saved.preferredDate,
+          preferredTime: saved.preferredTime,
+          instructions: saved.instructions,
+        })
+        syncedToAccount = true
+      } catch {
+        // Non-fatal: local booking confirmation still succeeds
+      }
+    }
+
     refreshOrders()
-    setConfirmation({ ...saved, bookingEmailSent: emailResult.sent })
+    setConfirmation({ ...saved, bookingEmailSent: emailResult.sent, syncedToAccount })
     setRecentBookings(getSavedBookings().slice(0, 3))
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -337,7 +384,7 @@ export default function BookingForm({ initialCut = null }) {
             </div>
 
             {/* CTAs */}
-            <div className="flex flex-col gap-3 sm:flex-row">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               <a
                 href={waUrl}
                 target="_blank"
@@ -347,6 +394,12 @@ export default function BookingForm({ initialCut = null }) {
                 <MessageCircle className="h-5 w-5" />
                 Send Booking on WhatsApp ({SITE_CONFIG.phoneRaw})
               </a>
+              {confirmation.syncedToAccount && (
+                <Link to="/customer/orders" className="btn-primary !py-3.5">
+                  <ShoppingBag className="h-4 w-4 text-gold-400" />
+                  Track in My Orders
+                </Link>
+              )}
               <button type="button" onClick={handleNewBooking} className="btn-outline !py-3.5">
                 <RotateCcw className="h-4 w-4" />
                 New Booking

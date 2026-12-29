@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Link } from 'react-router-dom'
-import { Menu, X, Phone, CalendarCheck, MapPin } from 'lucide-react'
+import { Menu, X, Phone, CalendarCheck, MapPin, User } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import BrandLogo from './BrandLogo'
 import { SITE_CONFIG } from '../data/siteConfig'
+import { useCustomerAuth } from '../hooks/useCustomerAuth'
 
 const NAV_ITEMS = [
   { label: 'Home', to: '/' },
@@ -17,6 +18,7 @@ const NAV_ITEMS = [
 export default function Header() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [scrolled, setScrolled] = useState(false)
+  const { isAuthenticated, customer } = useCustomerAuth()
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20)
@@ -24,6 +26,11 @@ export default function Header() {
     window.addEventListener('scroll', onScroll, { passive: true })
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
+
+  const accountTarget = isAuthenticated ? '/customer/orders' : '/customer/login'
+  const accountLabel = isAuthenticated
+    ? customer?.fullName?.split(' ')[0] || 'Dashboard'
+    : 'My Account'
 
   return (
     <header
@@ -44,6 +51,13 @@ export default function Header() {
           </div>
           <div className="flex items-center gap-5">
             <span className="text-cream-100/70">Fresh morning cuts from 6:00 AM daily</span>
+            <Link
+              to={accountTarget}
+              className="inline-flex items-center gap-1.5 font-medium text-cream-100/90 transition-colors hover:text-gold-400"
+            >
+              <User className="h-3.5 w-3.5 text-gold-400" />
+              {accountLabel}
+            </Link>
             <a
               href={SITE_CONFIG.phoneTel}
               className="inline-flex items-center gap-1.5 font-semibold text-gold-400 transition-colors hover:text-gold-200"
@@ -89,7 +103,15 @@ export default function Header() {
         </nav>
 
         {/* Actions */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          <Link
+            to={accountTarget}
+            aria-label={accountLabel}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-cream-300 bg-white text-forest-900 transition-colors hover:border-forest-900 hover:bg-forest-900 hover:text-cream-50 md:hidden"
+          >
+            <User className="h-4.5 w-4.5" />
+          </Link>
+
           <Link to="/booking" className="btn-primary hidden sm:inline-flex !px-5 !py-2.5">
             <CalendarCheck className="h-4 w-4 text-gold-400" />
             <span>Book Now</span>
@@ -135,6 +157,15 @@ export default function Header() {
                   {item.label}
                 </NavLink>
               ))}
+
+              <Link
+                to={accountTarget}
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-forest-900 transition-colors hover:bg-cream-200/80"
+              >
+                <User className="h-4 w-4 text-gold-600" />
+                {isAuthenticated ? 'Customer Dashboard' : 'My Account (Sign In)'}
+              </Link>
 
               <div className="pt-3 mt-2 border-t border-cream-300 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <Link
