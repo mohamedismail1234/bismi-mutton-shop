@@ -123,3 +123,59 @@ export async function submitCustomerSupportTicket(payload) {
     throw new Error(extractApiError(err, 'Failed to submit support request.'))
   }
 }
+
+export async function fetchOAuthProviders() {
+  try {
+    const { data } = await apiClient.get('/api/customer/auth/providers')
+    return data?.providers || { google: false, facebook: false, instagram: false }
+  } catch {
+    return { google: false, facebook: false, instagram: false }
+  }
+}
+
+export function buildOAuthStartUrl(provider, redirectPath = '/customer/orders') {
+  const rawBase = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '')
+  const origin = typeof window !== 'undefined' ? window.location.origin : ''
+  const params = new URLSearchParams({
+    origin,
+    redirect: redirectPath,
+  })
+  return `${rawBase}/api/customer/auth/oauth/${encodeURIComponent(provider)}/start?${params.toString()}`
+}
+
+export async function fetchAdminCustomers({ token, provider = 'all', search = '' } = {}) {
+  try {
+    const params = {}
+    if (provider && provider !== 'all') params.provider = provider
+    if (search && search.trim()) params.search = search.trim()
+    const { data } = await apiClient.get('/api/admin/customers', {
+      params,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    })
+    if (!data?.ok) throw new Error(data?.error || 'Failed to load customers.')
+    return {
+      customers: data.customers || [],
+      summary: data.summary || { total: 0, google: 0, facebook: 0, instagram: 0, local: 0 },
+      oauthProviders: data.oauthProviders || { google: false, facebook: false, instagram: false },
+    }
+  } catch (err) {
+    throw new Error(extractApiError(err, 'Failed to load customer accounts.'))
+  }
+}
+
+export async function fetchAdminLoginLogs({ token, provider = 'all', search = '', customerId = '' } = {}) {
+  try {
+    const params = {}
+    if (provider && provider !== 'all') params.provider = provider
+    if (search && search.trim()) params.search = search.trim()
+    if (customerId) params.customerId = customerId
+    const { data } = await apiClient.get('/api/admin/login-logs', {
+      params,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    })
+    if (!data?.ok) throw new Error(data?.error || 'Failed to load login history.')
+    return data.logs || []
+  } catch (err) {
+    throw new Error(extractApiError(err, 'Failed to load login history.'))
+  }
+}

@@ -11,19 +11,31 @@ import {
 } from './emailClient.js'
 import {
   createCustomer,
+  createLoginLog,
   createOrder,
   createSupportTicket,
   findCustomerByEmail,
   findCustomerById,
   findCustomerByMobile,
+  findCustomerByProviderId,
   findOrderByIdForCustomer,
   getDbMode,
   initDataStore,
+  listAllCustomers,
+  listLoginLogs,
   listOrdersByCustomerId,
   listSupportTicketsByCustomerId,
   updateCustomerById,
   updateOrderForCustomer,
 } from './dataStore.js'
+import {
+  buildOAuthAuthUrl,
+  exchangeOAuthCodeAndFetchProfile,
+  getConfiguredOAuthProviders,
+  getProviderEnvKeys,
+  getProviderLabel,
+  isSupportedOAuthProvider,
+} from './oauthClient.js'
 
 const app = express()
 const PORT = Number(process.env.PORT) || 5050
@@ -200,9 +212,83 @@ function sanitizeCustomer(customer) {
     district: customer.district || 'Thanjavur',
     state: customer.state || 'Tamil Nadu',
     pincode: customer.pincode || '',
+    authProvider: customer.authProvider || 'local',
+    lastLoginProvider: customer.lastLoginProvider || customer.authProvider || 'local',
+    socialUsername: customer.socialUsername || '',
+    lastLoginAt: customer.lastLoginAt || customer.updatedAt || customer.createdAt || null,
+    loginCount: Number(customer.loginCount || 1),
+    hasPassword: Boolean(customer.passwordHash),
     createdAt: customer.createdAt || null,
     updatedAt: customer.updatedAt || null,
   }
+}
+
+function getClientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+  return fwd || req.ip || req.socket?.remoteAddress || ''
+}
+
+async function recordLoginEvent(customer, provider, req, { incrementCount = true } = {}) {
+  const now = new Date().toISOString()
+  let latestCustomer = customer
+  if (incrementCount) {
+    const nextCount = Number(customer.loginCount || 0) + 1
+    const updated = await updateCustomerById(customer.customerId, {
+      lastLoginAt: now,
+      lastLoginProvider: provider,
+      loginCount: nextCount,
+    })
+    if (updated) latestCustomer = updated
+  }
+
+  try {
+    await createLoginLog({
+      logId: generateId('LOG'),
+      customerId: latestCustomer.customerId,
+      fullName: latestCustomer.fullName || '',
+      email: latestCustomer.email || '',
+      mobile: latestCustomer.mobile || '',
+      socialUsername: latestCustomer.socialUsername || '',
+      profilePicture: latestCustomer.profilePicture || '',
+      provider,
+      ipAddress: getClientIp(req).slice(0, 64),
+      userAgent: String(req.headers['user-agent'] || '').slice(0, 240),
+      loginAt: now,
+    })
+  } catch (err) {
+    console.warn('[loginLog] failed to write login event:', err.message)
+  }
+
+  return latestCustomer
+}
+
+function resolveCallbackBase(req) {
+  const configured = (process.env.OAUTH_CALLBACK_BASE_URL || '').trim().replace(/\/+$/, '')
+  if (configured) return configured
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim()
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`).split(',')[0].trim()
+  return `${proto}://${host}`
+}
+
+function resolveSafeFrontendOrigin(candidate, req) {
+  const fallback = resolveCallbackBase(req)
+  const raw = String(candidate || '').trim().replace(/\/+$/, '')
+  if (!raw) return fallback
+  try {
+    const parsed = new URL(raw)
+    if (parsed.origin === fallback || ALLOWED_ORIGINS.includes(parsed.origin)) {
+      return parsed.origin
+    }
+  } catch {
+    // Ignore malformed origin
+  }
+  return fallback
+}
+
+function sanitizeRedirectPath(value) {
+  const p = String(value || '/customer/orders').trim()
+  if (p.startsWith('/') && !p.startsWith('//')) return p
+  return '/customer/orders'
 }
 
 function sanitizeOrder(order) {
@@ -269,6 +355,7 @@ app.get('/api/health', (_req, res) => {
     dbMode: getDbMode(),
     emailConfigured: isEmailConfigured(),
     authConfigured: Boolean(process.env.ADMIN_USERNAME && process.env.ADMIN_PASSWORD),
+    oauthProviders: getConfiguredOAuthProviders(),
   })
 })
 
@@ -403,6 +490,9 @@ app.post('/api/customer/auth/register', loginLimiter, async (req, res) => {
       email,
       passwordHash: hash,
       passwordSalt: salt,
+      authProvider: 'local',
+      lastLoginProvider: 'local',
+      loginCount: 1,
       profilePicture: '',
       deliveryAddress: '',
       city: 'Peravurani',
@@ -410,6 +500,8 @@ app.post('/api/customer/auth/register', loginLimiter, async (req, res) => {
       state: 'Tamil Nadu',
       pincode: '',
     })
+
+    await recordLoginEvent(created, 'local', req, { incrementCount: false })
 
     const token = signToken({
       role: 'customer',
@@ -442,8 +534,162 @@ app.post('/api/customer/auth/login', loginLimiter, async (req, res) => {
       ? await findCustomerByEmail(identifierRaw)
       : await findCustomerByMobile(normalizeMobile(identifierRaw))
 
-    if (!customer || !verifyPassword(password, customer.passwordSalt, customer.passwordHash)) {
+    if (!customer || !customer.passwordHash || !verifyPassword(password, customer.passwordSalt, customer.passwordHash)) {
       return res.status(401).json({ ok: false, error: 'Invalid credentials. Please check and try again.' })
+    }
+
+    const updated = await recordLoginEvent(customer, 'local', req, { incrementCount: true })
+
+    const token = signToken({
+      role: 'customer',
+      sub: updated.customerId,
+      exp: Date.now() + CUSTOMER_TOKEN_TTL_MS,
+    })
+
+    return res.json({
+      ok: true,
+      token,
+      expiresInMs: CUSTOMER_TOKEN_TTL_MS,
+      customer: sanitizeCustomer(updated),
+    })
+  } catch (err) {
+    console.error('[customer:login] error:', err)
+    return res.status(500).json({ ok: false, error: 'Unable to sign in right now.' })
+  }
+})
+
+// ---------- Social OAuth Login (Google / Facebook / Instagram) ----------
+
+app.get('/api/customer/auth/providers', apiLimiter, (_req, res) => {
+  return res.json({ ok: true, providers: getConfiguredOAuthProviders() })
+})
+
+app.get('/api/customer/auth/oauth/:provider/start', loginLimiter, (req, res) => {
+  const provider = String(req.params.provider || '').toLowerCase()
+  if (!isSupportedOAuthProvider(provider)) {
+    return res.status(404).json({ ok: false, error: 'Unsupported social login provider.' })
+  }
+
+  const configured = getConfiguredOAuthProviders()
+  const frontendOrigin = resolveSafeFrontendOrigin(req.query?.origin, req)
+  const redirectTo = sanitizeRedirectPath(req.query?.redirect)
+
+  if (!configured[provider]) {
+    const keys = getProviderEnvKeys(provider).join(' & ')
+    const msg = `${getProviderLabel(provider)} login is not configured yet. Add ${keys} in your server / Vercel Environment Variables.`
+    return res.redirect(`${frontendOrigin}/customer/login?oauth_error=${encodeURIComponent(msg)}`)
+  }
+
+  const redirectUri = `${resolveCallbackBase(req)}/api/customer/auth/oauth/${provider}/callback`
+  const state = signToken({
+    kind: 'oauth_state',
+    provider,
+    origin: frontendOrigin,
+    redirectTo,
+    nonce: crypto.randomBytes(12).toString('hex'),
+    exp: Date.now() + 5 * 60 * 1000,
+  })
+
+  try {
+    const authUrl = buildOAuthAuthUrl(provider, { redirectUri, state })
+    return res.redirect(authUrl)
+  } catch (err) {
+    console.error(`[oauth:${provider}:start] error:`, err.message)
+    return res.redirect(
+      `${frontendOrigin}/customer/login?oauth_error=${encodeURIComponent('Could not start social sign-in.')}`
+    )
+  }
+})
+
+app.get('/api/customer/auth/oauth/:provider/callback', loginLimiter, async (req, res) => {
+  const provider = String(req.params.provider || '').toLowerCase()
+  const rawState = String(req.query?.state || '')
+  const verifiedState = verifyToken(rawState)
+  const fallbackOrigin = resolveCallbackBase(req)
+  const frontendOrigin =
+    verifiedState?.kind === 'oauth_state'
+      ? resolveSafeFrontendOrigin(verifiedState.origin, req)
+      : fallbackOrigin
+  const redirectTo = sanitizeRedirectPath(verifiedState?.redirectTo)
+
+  const fail = (message) =>
+    res.redirect(`${frontendOrigin}/customer/login?oauth_error=${encodeURIComponent(message)}`)
+
+  if (!isSupportedOAuthProvider(provider)) {
+    return fail('Unsupported social login provider.')
+  }
+  if (req.query?.error) {
+    const errText = String(req.query.error_description || req.query.error || 'Sign-in was cancelled.')
+    return fail(`${getProviderLabel(provider)} sign-in cancelled: ${errText}`)
+  }
+  if (!verifiedState || verifiedState.kind !== 'oauth_state' || verifiedState.provider !== provider) {
+    return fail('Your social login session expired or was invalid. Please try again.')
+  }
+
+  const code = String(req.query?.code || '')
+  if (!code) {
+    return fail(`Missing authorization code from ${getProviderLabel(provider)}.`)
+  }
+
+  const configured = getConfiguredOAuthProviders()
+  if (!configured[provider]) {
+    return fail(`${getProviderLabel(provider)} login is not configured on the server.`)
+  }
+
+  try {
+    const redirectUri = `${resolveCallbackBase(req)}/api/customer/auth/oauth/${provider}/callback`
+    const profile = await exchangeOAuthCodeAndFetchProfile(provider, { code, redirectUri })
+    const idField = `${provider}Id`
+
+    let customer = await findCustomerByProviderId(provider, profile.providerId)
+    if (!customer && profile.email) {
+      customer = await findCustomerByEmail(profile.email)
+    }
+
+    if (customer) {
+      const updates = {
+        [idField]: profile.providerId,
+        lastLoginAt: new Date().toISOString(),
+        lastLoginProvider: provider,
+        loginCount: Number(customer.loginCount || 0) + 1,
+      }
+      if (!customer.profilePicture && profile.profilePicture) {
+        updates.profilePicture = profile.profilePicture
+      }
+      if (!customer.socialUsername && profile.socialUsername) {
+        updates.socialUsername = profile.socialUsername
+      }
+      if (!customer.email && profile.email) {
+        updates.email = profile.email
+      }
+      if (!customer.fullName && profile.fullName) {
+        updates.fullName = profile.fullName
+      }
+      const updated = await updateCustomerById(customer.customerId, updates)
+      customer = await recordLoginEvent(updated || customer, provider, req, { incrementCount: false })
+    } else {
+      const created = await createCustomer({
+        customerId: generateId('CUST'),
+        fullName: profile.fullName || `${getProviderLabel(provider)} Customer`,
+        mobile: '',
+        email: profile.email || '',
+        passwordHash: '',
+        passwordSalt: '',
+        authProvider: provider,
+        lastLoginProvider: provider,
+        loginCount: 1,
+        googleId: provider === 'google' ? profile.providerId : '',
+        facebookId: provider === 'facebook' ? profile.providerId : '',
+        instagramId: provider === 'instagram' ? profile.providerId : '',
+        socialUsername: profile.socialUsername || '',
+        profilePicture: profile.profilePicture || '',
+        deliveryAddress: '',
+        city: 'Peravurani',
+        district: 'Thanjavur',
+        state: 'Tamil Nadu',
+        pincode: '',
+      })
+      customer = await recordLoginEvent(created, provider, req, { incrementCount: false })
     }
 
     const token = signToken({
@@ -452,15 +698,103 @@ app.post('/api/customer/auth/login', loginLimiter, async (req, res) => {
       exp: Date.now() + CUSTOMER_TOKEN_TTL_MS,
     })
 
+    // Deliver token via URL fragment (#) so it is never sent in HTTP Referer headers or server logs
+    return res.redirect(
+      `${frontendOrigin}/customer/login#oauth_token=${encodeURIComponent(token)}&provider=${encodeURIComponent(provider)}&redirect=${encodeURIComponent(redirectTo)}`
+    )
+  } catch (err) {
+    console.error(`[oauth:${provider}:callback] error:`, err)
+    return fail(`${getProviderLabel(provider)} login failed: ${err.message}`)
+  }
+})
+
+// ---------- Protected Admin Customer & Login Log APIs ----------
+
+app.get('/api/admin/customers', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const providerFilter = String(req.query?.provider || 'all').trim().toLowerCase()
+    const query = String(req.query?.search || '').trim().toLowerCase()
+    const allCustomers = await listAllCustomers()
+
+    const summary = {
+      total: allCustomers.length,
+      google: allCustomers.filter((c) => c.authProvider === 'google' || c.googleId).length,
+      facebook: allCustomers.filter((c) => c.authProvider === 'facebook' || c.facebookId).length,
+      instagram: allCustomers.filter((c) => c.authProvider === 'instagram' || c.instagramId).length,
+      local: allCustomers.filter((c) => (c.authProvider || 'local') === 'local').length,
+    }
+
+    const filtered = allCustomers
+      .filter((c) => {
+        if (providerFilter && providerFilter !== 'all') {
+          const matchesProvider =
+            (c.authProvider || 'local') === providerFilter ||
+            c.lastLoginProvider === providerFilter ||
+            (providerFilter === 'google' && Boolean(c.googleId)) ||
+            (providerFilter === 'facebook' && Boolean(c.facebookId)) ||
+            (providerFilter === 'instagram' && Boolean(c.instagramId))
+          if (!matchesProvider) return false
+        }
+        if (query) {
+          const haystack = [
+            c.customerId,
+            c.fullName,
+            c.email,
+            c.mobile,
+            c.socialUsername,
+            c.city,
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+          if (!haystack.includes(query)) return false
+        }
+        return true
+      })
+      .map((c) => ({
+        ...sanitizeCustomer(c),
+        linkedProviders: [
+          c.passwordHash ? 'local' : null,
+          c.googleId ? 'google' : null,
+          c.facebookId ? 'facebook' : null,
+          c.instagramId ? 'instagram' : null,
+        ].filter(Boolean),
+      }))
+
     return res.json({
       ok: true,
-      token,
-      expiresInMs: CUSTOMER_TOKEN_TTL_MS,
-      customer: sanitizeCustomer(customer),
+      customers: filtered,
+      summary,
+      oauthProviders: getConfiguredOAuthProviders(),
     })
   } catch (err) {
-    console.error('[customer:login] error:', err)
-    return res.status(500).json({ ok: false, error: 'Unable to sign in right now.' })
+    console.error('[admin:customers] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to load customers.' })
+  }
+})
+
+app.get('/api/admin/login-logs', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const provider = String(req.query?.provider || 'all').trim().toLowerCase()
+    const customerId = String(req.query?.customerId || '').trim()
+    const query = String(req.query?.search || '').trim().toLowerCase()
+    const limit = Number(req.query?.limit || 250)
+
+    const logs = await listLoginLogs({ provider, customerId, limit })
+    const filtered = query
+      ? logs.filter((log) =>
+          [log.logId, log.customerId, log.fullName, log.email, log.mobile, log.socialUsername, log.provider]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase()
+            .includes(query)
+        )
+      : logs
+
+    return res.json({ ok: true, logs: filtered })
+  } catch (err) {
+    console.error('[admin:login-logs] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to load login history.' })
   }
 })
 
@@ -502,7 +836,8 @@ app.put('/api/customer/profile', apiLimiter, requireCustomerAuth, async (req, re
     }
 
     const fullName = String(req.body?.fullName ?? current.fullName).trim()
-    const mobile = normalizeMobile(req.body?.mobile ?? current.mobile)
+    const rawMobile = req.body?.mobile !== undefined ? String(req.body.mobile || '').trim() : String(current.mobile || '').trim()
+    const mobile = rawMobile ? normalizeMobile(rawMobile) : ''
     const email = String(req.body?.email ?? current.email).trim().toLowerCase()
     const deliveryAddress = String(req.body?.deliveryAddress ?? current.deliveryAddress).trim()
     const city = String(req.body?.city ?? current.city).trim()
@@ -515,7 +850,7 @@ app.put('/api/customer/profile', apiLimiter, requireCustomerAuth, async (req, re
     if (fullName.length < 2) {
       return res.status(400).json({ ok: false, error: 'Full name must be at least 2 characters.' })
     }
-    if (!isValidIndianMobile(mobile)) {
+    if (mobile && !isValidIndianMobile(mobile)) {
       return res.status(400).json({ ok: false, error: 'Enter a valid 10-digit Indian mobile number.' })
     }
     if (email && !isValidEmail(email)) {
@@ -536,7 +871,7 @@ app.put('/api/customer/profile', apiLimiter, requireCustomerAuth, async (req, re
       return res.status(400).json({ ok: false, error: 'Invalid profile picture format.' })
     }
 
-    if (mobile !== current.mobile) {
+    if (mobile && mobile !== current.mobile) {
       const taken = await findCustomerByMobile(mobile)
       if (taken && taken.customerId !== customerId) {
         return res.status(409).json({ ok: false, error: 'That mobile number is already linked to another account.' })

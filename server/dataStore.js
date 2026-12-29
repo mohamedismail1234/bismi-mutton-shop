@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import mongoose from 'mongoose'
-import { CustomerModel, OrderModel, SupportTicketModel } from './models.js'
+import { CustomerModel, LoginLogModel, OrderModel, SupportTicketModel } from './models.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DATA_DIR = process.env.VERCEL ? '/tmp/bismi-data' : path.join(__dirname, 'data')
@@ -15,6 +15,7 @@ let initPromise = null
 function createEmptyDb() {
   return {
     customers: [],
+    loginLogs: [],
     orders: [],
     supportTickets: [],
   }
@@ -22,6 +23,20 @@ function createEmptyDb() {
 
 export function getDbMode() {
   return dbMode
+}
+
+async function migrateCustomerIndexes() {
+  try {
+    const indexes = await CustomerModel.collection.indexes()
+    const legacyMobile = indexes.find((idx) => idx.name === 'mobile_1')
+    if (legacyMobile && !legacyMobile.partialFilterExpression) {
+      await CustomerModel.collection.dropIndex('mobile_1')
+      console.log('  Migrated legacy mobile_1 index to partial unique index')
+    }
+    await CustomerModel.syncIndexes()
+  } catch (err) {
+    console.warn('[warn] Index migration skipped:', err.message)
+  }
 }
 
 export async function initDataStore() {
@@ -38,6 +53,7 @@ export async function initDataStore() {
       try {
         await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10000 })
         dbMode = 'mongodb'
+        await migrateCustomerIndexes()
         console.log('  Database: MongoDB connected via Mongoose')
         return dbMode
       } catch (err) {
@@ -68,6 +84,7 @@ async function readJsonDb() {
     const parsed = JSON.parse(raw)
     return {
       customers: Array.isArray(parsed.customers) ? parsed.customers : [],
+      loginLogs: Array.isArray(parsed.loginLogs) ? parsed.loginLogs : [],
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       supportTickets: Array.isArray(parsed.supportTickets) ? parsed.supportTickets : [],
     }
@@ -95,6 +112,12 @@ function toPlain(doc) {
   return typeof doc.toObject === 'function' ? doc.toObject() : { ...doc }
 }
 
+const PROVIDER_ID_FIELD = {
+  google: 'googleId',
+  facebook: 'facebookId',
+  instagram: 'instagramId',
+}
+
 // ---------- Customers ----------
 
 export async function findCustomerById(customerId) {
@@ -106,11 +129,13 @@ export async function findCustomerById(customerId) {
 }
 
 export async function findCustomerByMobile(mobile) {
+  const cleaned = String(mobile || '').trim()
+  if (!cleaned) return null
   if (dbMode === 'mongodb') {
-    return toPlain(await CustomerModel.findOne({ mobile }).lean())
+    return toPlain(await CustomerModel.findOne({ mobile: cleaned }).lean())
   }
   const db = await readJsonDb()
-  return db.customers.find((c) => c.mobile === mobile) || null
+  return db.customers.find((c) => c.mobile && c.mobile === cleaned) || null
 }
 
 export async function findCustomerByEmail(email) {
@@ -123,11 +148,31 @@ export async function findCustomerByEmail(email) {
   return db.customers.find((c) => c.email && c.email.toLowerCase() === normalized) || null
 }
 
+export async function findCustomerByProviderId(provider, providerId) {
+  const field = PROVIDER_ID_FIELD[provider]
+  const id = String(providerId || '').trim()
+  if (!field || !id) return null
+  if (dbMode === 'mongodb') {
+    return toPlain(await CustomerModel.findOne({ [field]: id }).lean())
+  }
+  const db = await readJsonDb()
+  return db.customers.find((c) => c[field] && c[field] === id) || null
+}
+
 export async function createCustomer(customerData) {
   const now = new Date().toISOString()
   const record = {
     ...customerData,
+    mobile: String(customerData.mobile || '').trim(),
     email: String(customerData.email || '').trim().toLowerCase(),
+    authProvider: customerData.authProvider || 'local',
+    googleId: customerData.googleId || '',
+    facebookId: customerData.facebookId || '',
+    instagramId: customerData.instagramId || '',
+    socialUsername: customerData.socialUsername || '',
+    lastLoginAt: customerData.lastLoginAt || now,
+    lastLoginProvider: customerData.lastLoginProvider || customerData.authProvider || 'local',
+    loginCount: Number(customerData.loginCount || 1),
     createdAt: now,
     updatedAt: now,
   }
@@ -161,6 +206,62 @@ export async function updateCustomerById(customerId, updates) {
     }
     return { ...db.customers[idx] }
   })
+}
+
+export async function listAllCustomers() {
+  if (dbMode === 'mongodb') {
+    const rows = await CustomerModel.find({}).sort({ lastLoginAt: -1, createdAt: -1 }).lean()
+    return rows.map(toPlain)
+  }
+  const db = await readJsonDb()
+  return [...db.customers].sort(
+    (a, b) =>
+      new Date(b.lastLoginAt || b.createdAt || 0).getTime() -
+      new Date(a.lastLoginAt || a.createdAt || 0).getTime()
+  )
+}
+
+// ---------- Login Logs (Admin View) ----------
+
+export async function createLoginLog(logData) {
+  const now = new Date().toISOString()
+  const record = {
+    ...logData,
+    loginAt: logData.loginAt || now,
+    createdAt: now,
+    updatedAt: now,
+  }
+  if (dbMode === 'mongodb') {
+    const created = await LoginLogModel.create(record)
+    return toPlain(created)
+  }
+  return mutateJsonDb((db) => {
+    db.loginLogs.unshift(record)
+    if (db.loginLogs.length > 500) {
+      db.loginLogs = db.loginLogs.slice(0, 500)
+    }
+    return { ...record }
+  })
+}
+
+export async function listLoginLogs({ provider = '', customerId = '', limit = 250 } = {}) {
+  const max = Math.min(500, Math.max(1, Number(limit) || 250))
+  if (dbMode === 'mongodb') {
+    const query = {}
+    if (provider && provider !== 'all') query.provider = provider
+    if (customerId) query.customerId = customerId
+    const rows = await LoginLogModel.find(query).sort({ loginAt: -1 }).limit(max).lean()
+    return rows.map(toPlain)
+  }
+  const db = await readJsonDb()
+  return db.loginLogs
+    .filter((row) => {
+      if (provider && provider !== 'all' && row.provider !== provider) return false
+      if (customerId && row.customerId !== customerId) return false
+      return true
+    })
+    .sort((a, b) => new Date(b.loginAt || 0).getTime() - new Date(a.loginAt || 0).getTime())
+    .slice(0, max)
 }
 
 // ---------- Orders ----------

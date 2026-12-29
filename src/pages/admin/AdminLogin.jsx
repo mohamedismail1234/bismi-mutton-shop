@@ -6,7 +6,7 @@ import BrandLogo from '../../components/BrandLogo'
 import { SITE_CONFIG } from '../../data/siteConfig'
 import { getApiBaseUrl } from '../../services/emailService'
 
-// Fallback credentials used ONLY when VITE_API_BASE_URL is unset (static browser-local mode).
+// Fallback credentials used ONLY when no backend API is reachable (static browser-local mode).
 const LOCAL_ADMIN_USER = 'admin'
 const LOCAL_ADMIN_PASS = '123456'
 
@@ -21,33 +21,39 @@ export default function AdminLogin({ onLogin }) {
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
+    setSubmitting(true)
 
-    if (apiBase) {
-      setSubmitting(true)
-      try {
-        const res = await fetch(`${apiBase}/api/admin/login`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: username.trim(), password }),
-        })
-        const data = await res.json().catch(() => ({}))
-        if (!res.ok || !data.ok || !data.token) {
-          setError(data.error || 'Invalid username or password.')
+    try {
+      // Try configured VITE_API_BASE_URL or same-origin /api (Vercel Services / Vite proxy)
+      const res = await fetch(`${apiBase}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username.trim(), password }),
+      })
+
+      if (res.status === 404 || res.status === 503) {
+        if (!apiBase && username.trim() === LOCAL_ADMIN_USER && password === LOCAL_ADMIN_PASS) {
+          onLogin('')
           return
         }
-        onLogin(data.token)
-      } catch {
-        setError('Could not reach the backend server. Check VITE_API_BASE_URL and try again.')
-      } finally {
-        setSubmitting(false)
       }
-      return
-    }
 
-    if (username.trim() === LOCAL_ADMIN_USER && password === LOCAL_ADMIN_PASS) {
-      onLogin('')
-    } else {
-      setError('Invalid username or password. Please try again.')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.ok || !data.token) {
+        setError(data.error || 'Invalid username or password.')
+        return
+      }
+      onLogin(data.token)
+    } catch {
+      if (apiBase) {
+        setError('Could not reach the backend server. Check VITE_API_BASE_URL and try again.')
+      } else if (username.trim() === LOCAL_ADMIN_USER && password === LOCAL_ADMIN_PASS) {
+        onLogin('')
+      } else {
+        setError('Invalid username or password. Please try again.')
+      }
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -74,7 +80,7 @@ export default function AdminLogin({ onLogin }) {
               Admin Sign In
             </h1>
             <p className="mt-1 text-xs text-ink-500">
-              Manage meat prices, gallery photos, nutrition guides, and customer orders.
+              Manage meat prices, gallery photos, nutrition guides, orders, and customer logins.
             </p>
           </div>
 
@@ -160,14 +166,13 @@ export default function AdminLogin({ onLogin }) {
               {apiBase ? (
                 <>
                   <strong className="text-forest-900">Connected Backend:</strong> Sign-in is
-                  verified by your Node.js server with automatic order confirmation emails enabled.
+                  verified by your Node.js server with live customer login tracking &amp; emails.
                 </>
               ) : (
                 <>
-                  <strong className="text-forest-900">Local Mode Notice:</strong> Changes are saved
-                  in this browser&apos;s storage and immediately update {SITE_CONFIG.businessName}{' '}
-                  in the same browser. Set <code>VITE_API_BASE_URL</code> to enable automatic email
-                  confirmations.
+                  <strong className="text-forest-900">Server-First Auth:</strong> Uses your backend{' '}
+                  <code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code> when available, or falls
+                  back to local mode on offline static previews for {SITE_CONFIG.businessName}.
                 </>
               )}
             </div>

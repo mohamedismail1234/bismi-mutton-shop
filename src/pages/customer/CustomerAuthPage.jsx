@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, Loader2, Lock, Mail, Phone, ShieldCheck, User } from 'lucide-react'
 import { motion } from 'framer-motion'
@@ -6,11 +6,23 @@ import logoImg from '../../assets/logo/bismi-logo.jpg'
 import { SITE_CONFIG } from '../../data/siteConfig'
 import { useCustomerAuth } from '../../hooks/useCustomerAuth'
 import { useDocumentTitle } from '../../hooks/useDocumentTitle'
+import { buildOAuthStartUrl, fetchOAuthProviders } from '../../services/customerService'
+import {
+  FacebookIcon,
+  GoogleIcon,
+  InstagramIcon,
+} from '../../components/customer/SocialProviderIcons'
+
+const PROVIDER_ENV_HINT = {
+  google: 'GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET',
+  facebook: 'FACEBOOK_APP_ID & FACEBOOK_APP_SECRET',
+  instagram: 'INSTAGRAM_APP_ID & INSTAGRAM_APP_SECRET',
+}
 
 export default function CustomerAuthPage() {
   useDocumentTitle('Customer Sign In', 'Sign in or create your BISMI MUTTON SHOP customer account.')
 
-  const { isAuthenticated, loading, login, register } = useCustomerAuth()
+  const { isAuthenticated, loading, login, register, loginWithToken } = useCustomerAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const redirectTo = location.state?.from || '/customer/orders'
@@ -21,8 +33,71 @@ export default function CustomerAuthPage() {
   const [email, setEmail] = useState('')
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    return params.get('oauth_error') || ''
+  })
   const [submitting, setSubmitting] = useState(false)
+  const [oauthCompleting, setOauthCompleting] = useState(() =>
+    window.location.hash.includes('oauth_token=')
+  )
+  const [providers, setProviders] = useState({ google: false, facebook: false, instagram: false })
+  const [providersLoaded, setProvidersLoaded] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    fetchOAuthProviders()
+      .then((data) => {
+        if (active) setProviders(data)
+      })
+      .finally(() => {
+        if (active) setProvidersLoaded(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // Handle OAuth callback delivered via URL hash fragment (#oauth_token=...)
+  useEffect(() => {
+    const hash = window.location.hash
+    if (!hash || !hash.includes('oauth_token=')) return undefined
+
+    const params = new URLSearchParams(hash.replace(/^#/, ''))
+    const oauthToken = params.get('oauth_token')
+    const target = params.get('redirect') || '/customer/orders'
+
+    // Immediately scrub token from the browser URL bar / history
+    window.history.replaceState(null, '', window.location.pathname)
+
+    if (!oauthToken) return undefined
+
+    let active = true
+    loginWithToken(oauthToken)
+      .then(() => {
+        if (active) navigate(target, { replace: true })
+      })
+      .catch((err) => {
+        if (active) {
+          setError(err.message || 'Social sign-in failed. Please try again.')
+          setOauthCompleting(false)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [loginWithToken, navigate])
+
+  if (oauthCompleting) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#F5F5F7] text-[#6B1220]">
+        <Loader2 className="h-8 w-8 animate-spin text-[#C5A255]" />
+        <p className="mt-3 text-sm font-medium text-neutral-600">
+          Completing your social sign-in...
+        </p>
+      </div>
+    )
+  }
 
   if (!loading && isAuthenticated) {
     return <Navigate to={redirectTo} replace />
@@ -31,6 +106,23 @@ export default function CustomerAuthPage() {
   const switchMode = (nextMode) => {
     setMode(nextMode)
     setError('')
+  }
+
+  const handleSocialLogin = (provider) => {
+    setError('')
+    if (providersLoaded && !providers[provider]) {
+      const label =
+        provider === 'google'
+          ? 'Google (Gmail)'
+          : provider === 'facebook'
+            ? 'Facebook'
+            : 'Instagram'
+      setError(
+        `${label} login is not configured yet. Add ${PROVIDER_ENV_HINT[provider]} in Vercel Environment Variables (or server/.env) and redeploy.`
+      )
+      return
+    }
+    window.location.href = buildOAuthStartUrl(provider, redirectTo)
   }
 
   const handleSubmit = async (e) => {
@@ -131,9 +223,8 @@ export default function CustomerAuthPage() {
                 Track Orders &amp; Manage Your Fresh Cuts Easily
               </h1>
               <p className="mt-4 text-sm leading-relaxed text-white/80">
-                Sign in to view your booking history, track live preparation status, download
-                invoices, reorder favorite cuts in one click, and reach our Peravurani shop
-                support anytime.
+                Sign in with Google (Gmail), Facebook, Instagram, or your mobile number to view
+                order history, track preparation status, download invoices, and reorder in one click.
               </p>
             </div>
 
@@ -181,14 +272,14 @@ export default function CustomerAuthPage() {
             </h2>
             <p className="mt-1 text-sm text-neutral-500">
               {mode === 'login'
-                ? 'Use your registered mobile number or email address.'
+                ? 'Use your registered mobile/email or continue with a social account.'
                 : 'Register once to keep your delivery address and order history handy.'}
             </p>
 
             {error && (
               <div
                 role="alert"
-                className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700"
+                className="mt-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs leading-relaxed font-medium text-red-700 sm:text-sm"
               >
                 {error}
               </div>
@@ -301,6 +392,45 @@ export default function CustomerAuthPage() {
                 {mode === 'login' ? 'Sign In to Dashboard' : 'Create My Account'}
               </button>
             </form>
+
+            {/* Social Login Divider */}
+            <div className="relative my-6 flex items-center">
+              <div className="flex-grow border-t border-neutral-200" />
+              <span className="mx-3 shrink-0 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                Or continue with
+              </span>
+              <div className="flex-grow border-t border-neutral-200" />
+            </div>
+
+            {/* Social Login Buttons */}
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+              <button
+                type="button"
+                onClick={() => handleSocialLogin('google')}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-neutral-300 bg-white px-4 py-2.5 text-xs font-semibold text-neutral-800 shadow-xs transition-all hover:border-neutral-400 hover:bg-neutral-50"
+              >
+                <GoogleIcon className="h-4 w-4 shrink-0" />
+                <span>Google</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSocialLogin('facebook')}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#1877F2]/30 bg-[#1877F2] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-[#166FE5]"
+              >
+                <FacebookIcon className="h-4 w-4 shrink-0 text-white" />
+                <span>Facebook</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSocialLogin('instagram')}
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#833AB4] via-[#E1306C] to-[#F77737] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-all hover:opacity-95"
+              >
+                <InstagramIcon className="h-4 w-4 shrink-0 text-white" />
+                <span>Instagram</span>
+              </button>
+            </div>
 
             <p className="mt-6 text-center text-xs text-neutral-500">
               Ordering as a guest? You can still book directly on our{' '}

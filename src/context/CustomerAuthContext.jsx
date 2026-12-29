@@ -66,6 +66,22 @@ export function CustomerAuthProvider({ children }) {
     return res.customer
   }, [])
 
+  const loginWithToken = useCallback(async (newToken) => {
+    setStoredCustomerToken(newToken)
+    setToken(newToken)
+    setLoading(true)
+    try {
+      const profile = await fetchCustomerProfile()
+      setCustomer(profile)
+      return profile
+    } catch (err) {
+      logout()
+      throw err
+    } finally {
+      setLoading(false)
+    }
+  }, [logout])
+
   const refreshProfile = useCallback(async () => {
     if (!getStoredCustomerToken()) return null
     const profile = await fetchCustomerProfile()
@@ -85,11 +101,12 @@ export function CustomerAuthProvider({ children }) {
       isAuthenticated: Boolean(token && customer),
       login,
       register,
+      loginWithToken,
       logout,
       refreshProfile,
       updateLocalCustomer,
     }),
-    [customer, token, loading, login, register, logout, refreshProfile, updateLocalCustomer]
+    [customer, token, loading, login, register, loginWithToken, logout, refreshProfile, updateLocalCustomer]
   )
 
   return <CustomerAuthContext.Provider value={value}>{children}</CustomerAuthContext.Provider>

@@ -16,6 +16,7 @@ import {
   Clock,
   ShoppingBag,
   ArrowRight,
+  Users,
 } from 'lucide-react'
 import { AnimatePresence, motion } from 'framer-motion'
 import BrandLogo from '../../components/BrandLogo'
@@ -24,6 +25,7 @@ import AdminProductsTab from '../../components/admin/AdminProductsTab'
 import AdminGalleryTab from '../../components/admin/AdminGalleryTab'
 import AdminNutritionTab from '../../components/admin/AdminNutritionTab'
 import AdminOrdersTab from '../../components/admin/AdminOrdersTab'
+import AdminCustomersTab from '../../components/admin/AdminCustomersTab'
 import { useStore } from '../../hooks/useStore'
 import { SITE_CONFIG } from '../../data/siteConfig'
 import { ADMIN_TOKEN_STORAGE_KEY, getApiBaseUrl } from '../../services/emailService'
@@ -37,6 +39,7 @@ const NAV_TABS = [
   { id: 'gallery', label: 'Gallery Posts', icon: Images },
   { id: 'nutrition', label: 'Nutrition Posts', icon: HeartPulse },
   { id: 'orders', label: 'Orders', icon: ClipboardList },
+  { id: 'customers', label: 'Customer Logins', icon: Users },
 ]
 
 export default function AdminPage() {
@@ -332,7 +335,7 @@ export default function AdminPage() {
               </div>
 
               {/* Quick Management Cards */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
                 {[
                   {
                     id: 'products',
@@ -361,6 +364,13 @@ export default function AdminPage() {
                     desc: 'Review bookings, confirm prices, send email confirmations.',
                     count: `${stats.pendingOrders} Pending`,
                     icon: ClipboardList,
+                  },
+                  {
+                    id: 'customers',
+                    title: 'Customer Logins',
+                    desc: 'View Google, Facebook, Instagram & mobile login data.',
+                    count: 'Live DB',
+                    icon: Users,
                   },
                 ].map((card) => {
                   const Icon = card.icon
@@ -482,6 +492,7 @@ export default function AdminPage() {
           {activeTab === 'gallery' && <AdminGalleryTab onNotify={showToast} />}
           {activeTab === 'nutrition' && <AdminNutritionTab onNotify={showToast} />}
           {activeTab === 'orders' && <AdminOrdersTab onNotify={showToast} />}
+          {activeTab === 'customers' && <AdminCustomersTab onNotify={showToast} />}
         </main>
       </div>
 

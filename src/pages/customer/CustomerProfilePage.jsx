@@ -115,11 +115,12 @@ export default function CustomerProfilePage() {
 
   const validate = () => {
     const next = {}
-    const cleanMobile = form.mobile.replace(/\D/g, '').slice(-10)
+    const rawMobile = form.mobile.trim()
+    const cleanMobile = rawMobile.replace(/\D/g, '').slice(-10)
     if (form.fullName.trim().length < 2) {
       next.fullName = 'Full name must be at least 2 characters.'
     }
-    if (!/^[6-9]\d{9}$/.test(cleanMobile)) {
+    if (rawMobile && !/^[6-9]\d{9}$/.test(cleanMobile)) {
       next.mobile = 'Enter a valid 10-digit Indian mobile number.'
     }
     if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
@@ -141,7 +142,7 @@ export default function CustomerProfilePage() {
       const payload = {
         ...form,
         fullName: form.fullName.trim(),
-        mobile: form.mobile.replace(/\D/g, '').slice(-10),
+        mobile: form.mobile.trim() ? form.mobile.replace(/\D/g, '').slice(-10) : '',
         email: form.email.trim(),
         deliveryAddress: form.deliveryAddress.trim(),
         city: form.city.trim(),
@@ -343,7 +344,7 @@ export default function CustomerProfilePage() {
           <Field
             id="pf-mobile"
             label="Mobile Number"
-            required
+            required={profile?.hasPassword !== false}
             type="tel"
             value={form.mobile}
             disabled={!editing}
