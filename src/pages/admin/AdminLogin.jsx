@@ -40,7 +40,13 @@ export default function AdminLogin({ onLogin }) {
 
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.ok || !data.token) {
-        setError(data.error || 'Invalid username or password.')
+        if (res.status === 401) {
+          setError(data.error || 'Invalid username or password.')
+        } else if (!res.ok) {
+          setError(data.error || `Sign-in failed (HTTP ${res.status}). Please try again.`)
+        } else {
+          setError(data.error || 'Unexpected server response. Please try again.')
+        }
         return
       }
       onLogin(data.token)

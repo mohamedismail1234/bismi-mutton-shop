@@ -44,15 +44,39 @@ if (process.env.VERCEL) {
   app.set('trust proxy', 1)
 }
 
+function normalizeOrigin(value) {
+  return String(value || '').trim().replace(/\/+$/, '')
+}
+
+function expandOriginVariants(value) {
+  const normalized = normalizeOrigin(value)
+  if (!normalized) return []
+  try {
+    const parsed = new URL(normalized)
+    const variants = [parsed.origin]
+    const host = parsed.hostname
+    const isLocalOrIp = host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host)
+    if (!isLocalOrIp && !host.endsWith('.vercel.app')) {
+      const alt = new URL(parsed.origin)
+      alt.hostname = host.startsWith('www.') ? host.slice(4) : `www.${host}`
+      variants.push(alt.origin)
+    }
+    return variants
+  } catch {
+    return []
+  }
+}
+
 const ALLOWED_ORIGINS = [
-  ...(process.env.ALLOWED_ORIGINS || 'http://localhost:5173')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean),
-  ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
-  ...(process.env.VERCEL_PROJECT_PRODUCTION_URL
-    ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`]
-    : []),
+  ...new Set(
+    [
+      ...(process.env.ALLOWED_ORIGINS || 'http://localhost:5173').split(','),
+      ...(process.env.VERCEL_URL ? [`https://${process.env.VERCEL_URL}`] : []),
+      ...(process.env.VERCEL_PROJECT_PRODUCTION_URL
+        ? [`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`]
+        : []),
+    ].flatMap(expandOriginVariants)
+  ),
 ]
 
 const TOKEN_SECRET =
@@ -88,14 +112,33 @@ if (!process.env.SERVER_TOKEN_SECRET) {
   )
 }
 
+function resolveRequestOrigin(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http')
+    .split(',')[0]
+    .trim()
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`)
+    .split(',')[0]
+    .trim()
+  return `${proto}://${host}`
+}
+
+function isOriginAllowed(origin, req) {
+  if (!origin) return true
+  const normalized = normalizeOrigin(origin)
+  if (ALLOWED_ORIGINS.includes(normalized)) return true
+  const requestOrigin = normalizeOrigin(resolveRequestOrigin(req))
+  return normalized === requestOrigin
+}
+
 app.use(
-  cors({
-    origin(origin, callback) {
-      if (!origin || ALLOWED_ORIGINS.includes(origin)) {
-        return callback(null, true)
-      }
-      return callback(new Error(`Origin ${origin} not allowed by CORS`))
-    },
+  cors((req, callback) => {
+    const origin = req.headers.origin
+    if (isOriginAllowed(origin, req)) {
+      return callback(null, { origin: true })
+    }
+    const err = new Error(`Origin ${origin} not allowed by CORS`)
+    err.statusCode = 403
+    return callback(err)
   })
 )
 app.use(express.json({ limit: '2mb' }))
@@ -272,11 +315,11 @@ function resolveCallbackBase(req) {
 
 function resolveSafeFrontendOrigin(candidate, req) {
   const fallback = resolveCallbackBase(req)
-  const raw = String(candidate || '').trim().replace(/\/+$/, '')
+  const raw = normalizeOrigin(candidate)
   if (!raw) return fallback
   try {
     const parsed = new URL(raw)
-    if (parsed.origin === fallback || ALLOWED_ORIGINS.includes(parsed.origin)) {
+    if (parsed.origin === fallback || isOriginAllowed(parsed.origin, req)) {
       return parsed.origin
     }
   } catch {
@@ -362,7 +405,7 @@ app.get('/api/health', (_req, res) => {
 // ---------- Admin Auth & Email Routes (Preserved) ----------
 
 app.post('/api/admin/login', loginLimiter, (req, res) => {
-  const adminUser = process.env.ADMIN_USERNAME
+  const adminUser = String(process.env.ADMIN_USERNAME || '').trim()
   const adminPass = process.env.ADMIN_PASSWORD
   if (!adminUser || !adminPass) {
     return res.status(503).json({
@@ -372,10 +415,10 @@ app.post('/api/admin/login', loginLimiter, (req, res) => {
   }
 
   const { username = '', password = '' } = req.body || {}
+  const trimmedUsername = typeof username === 'string' ? username.trim() : ''
   const userMatch =
-    typeof username === 'string' &&
-    Buffer.byteLength(username) === Buffer.byteLength(adminUser) &&
-    crypto.timingSafeEqual(Buffer.from(username), Buffer.from(adminUser))
+    Buffer.byteLength(trimmedUsername) === Buffer.byteLength(adminUser) &&
+    crypto.timingSafeEqual(Buffer.from(trimmedUsername), Buffer.from(adminUser))
   const passMatch =
     typeof password === 'string' &&
     Buffer.byteLength(password) === Buffer.byteLength(adminPass) &&
@@ -1109,6 +1152,20 @@ app.post('/api/customer/support', apiLimiter, requireCustomerAuth, async (req, r
     console.error('[customer:support:create] error:', err)
     return res.status(500).json({ ok: false, error: 'Could not submit support request.' })
   }
+})
+
+// ---------- JSON Error Handler ----------
+
+app.use((err, _req, res, _next) => {
+  const status = Number(err?.statusCode || err?.status) || 500
+  if (status >= 500) {
+    console.error('[server:error]', err)
+  }
+  if (res.headersSent) return
+  return res.status(status).json({
+    ok: false,
+    error: status >= 500 ? 'Internal server error.' : err?.message || 'Request failed.',
+  })
 })
 
 // ---------- Startup ----------
