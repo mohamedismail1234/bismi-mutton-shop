@@ -92,7 +92,7 @@ export function buildMailtoUrl(to, subject, body) {
  */
 export async function sendBookingReceivedEmail(booking) {
   const apiBase = getApiBaseUrl()
-  if (!apiBase || !booking?.email || !isValidEmail(booking.email)) {
+  if (!booking?.email || !isValidEmail(booking.email)) {
     return { sent: false, mode: 'skipped' }
   }
 
@@ -135,10 +135,6 @@ export async function sendOrderEmailNotification(order, overrideEmail) {
   }
 
   const apiBase = getApiBaseUrl()
-  if (!apiBase) {
-    return { sent: false, mode: 'manual' }
-  }
-
   const token = getStoredAdminToken()
   if (!token) {
     return { sent: false, mode: 'fallback', error: 'Sign in again to send automatic confirmation emails.' }

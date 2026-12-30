@@ -2,232 +2,244 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { PRODUCTS as DEFAULT_PRODUCTS } from '../data/products'
 import { GALLERY_ITEMS as DEFAULT_GALLERY } from '../data/gallery'
 import { NUTRITION_ITEMS as DEFAULT_NUTRITION } from '../data/nutrition'
-import { BOOKING_STORAGE_KEY, getSavedBookings, generateBookingRef } from '../services/bookingService'
+import { getSavedBookings, generateBookingRef } from '../services/bookingService'
+import { getStoredAdminToken } from '../services/emailService'
+import {
+  createAdminOrderApi,
+  createGalleryItemApi,
+  createNutritionItemApi,
+  createProductApi,
+  deleteAdminOrderApi,
+  deleteGalleryItemApi,
+  deleteNutritionItemApi,
+  deleteProductApi,
+  fetchAdminOrdersApi,
+  fetchCatalog,
+  resetCatalogDefaultsApi,
+  updateAdminOrderApi,
+  updateGalleryItemApi,
+  updateNutritionItemApi,
+  updateProductApi,
+} from '../services/storeService'
+import {
+  findImageKeyForAsset,
+  normalizeImageForSave,
+  resolveCatalogImage,
+} from '../utils/resolveImage'
 import { StoreContext } from '../hooks/useStore'
 
-const STORAGE_KEYS = {
-  products: 'bismi_products_v1',
-  gallery: 'bismi_gallery_v1',
-  nutrition: 'bismi_nutrition_v1',
-  orders: BOOKING_STORAGE_KEY,
-}
-
-function readStored(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key)
-    if (!raw) return fallback
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : fallback
-  } catch {
-    return fallback
-  }
-}
-
-function writeStored(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-    return true
-  } catch {
-    return false
-  }
-}
-
-function normalizeProducts(list) {
-  return list.map((item) => ({
+function normalizeProduct(item) {
+  return {
     available: true,
     ...item,
-  }))
+    image: resolveCatalogImage(item, 'goat-meat'),
+  }
+}
+
+function normalizeGallery(item) {
+  return {
+    ...item,
+    image: resolveCatalogImage(item, 'shop-interior'),
+  }
+}
+
+function normalizeNutrition(item) {
+  return {
+    ...item,
+    image: resolveCatalogImage(item, 'goat-meat'),
+  }
+}
+
+function prepareImagePayload(payload, existingItem, fallbackKey) {
+  if (payload.image === undefined) return payload
+  const detectedKey = findImageKeyForAsset(payload.image)
+  const cleanImage = normalizeImageForSave(payload.image)
+  return {
+    ...payload,
+    image: cleanImage,
+    imageKey: payload.imageKey || detectedKey || existingItem?.imageKey || fallbackKey,
+  }
 }
 
 export function StoreProvider({ children }) {
-  const [products, setProducts] = useState(() =>
-    normalizeProducts(readStored(STORAGE_KEYS.products, DEFAULT_PRODUCTS))
-  )
-  const [galleryItems, setGalleryItems] = useState(() =>
-    readStored(STORAGE_KEYS.gallery, DEFAULT_GALLERY)
-  )
+  const [products, setProducts] = useState(() => DEFAULT_PRODUCTS.map(normalizeProduct))
+  const [galleryItems, setGalleryItems] = useState(() => DEFAULT_GALLERY.map(normalizeGallery))
   const [nutritionItems, setNutritionItems] = useState(() =>
-    readStored(STORAGE_KEYS.nutrition, DEFAULT_NUTRITION)
+    DEFAULT_NUTRITION.map(normalizeNutrition)
   )
   const [orders, setOrders] = useState(() => getSavedBookings())
+  const [catalogLoaded, setCatalogLoaded] = useState(false)
+  const [dbSynced, setDbSynced] = useState(false)
 
-  // Cross-tab sync: changes in /admin instantly update open storefront tabs
-  useEffect(() => {
-    const onStorage = (event) => {
-      if (!event.key || event.key === STORAGE_KEYS.products) {
-        setProducts(normalizeProducts(readStored(STORAGE_KEYS.products, DEFAULT_PRODUCTS)))
+  const refreshCatalog = useCallback(async () => {
+    try {
+      const data = await fetchCatalog()
+      if (Array.isArray(data.products)) {
+        setProducts(data.products.map(normalizeProduct))
       }
-      if (!event.key || event.key === STORAGE_KEYS.gallery) {
-        setGalleryItems(readStored(STORAGE_KEYS.gallery, DEFAULT_GALLERY))
+      if (Array.isArray(data.galleryItems)) {
+        setGalleryItems(data.galleryItems.map(normalizeGallery))
       }
-      if (!event.key || event.key === STORAGE_KEYS.nutrition) {
-        setNutritionItems(readStored(STORAGE_KEYS.nutrition, DEFAULT_NUTRITION))
+      if (Array.isArray(data.nutritionItems)) {
+        setNutritionItems(data.nutritionItems.map(normalizeNutrition))
       }
-      if (!event.key || event.key === STORAGE_KEYS.orders) {
-        setOrders(getSavedBookings())
-      }
+      setDbSynced(true)
+    } catch {
+      // Keep bundled defaults if API is temporarily unreachable
+      setDbSynced(false)
+    } finally {
+      setCatalogLoaded(true)
     }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
+  // Load live catalog from MongoDB on mount
+  useEffect(() => {
+    let active = true
+    fetchCatalog()
+      .then((data) => {
+        if (!active) return
+        if (Array.isArray(data.products)) {
+          setProducts(data.products.map(normalizeProduct))
+        }
+        if (Array.isArray(data.galleryItems)) {
+          setGalleryItems(data.galleryItems.map(normalizeGallery))
+        }
+        if (Array.isArray(data.nutritionItems)) {
+          setNutritionItems(data.nutritionItems.map(normalizeNutrition))
+        }
+        setDbSynced(true)
+      })
+      .catch(() => {
+        if (!active) return
+        setDbSynced(false)
+      })
+      .finally(() => {
+        if (active) setCatalogLoaded(true)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  // --- Orders (MongoDB for admins, client cache fallback) ---
+  const refreshOrders = useCallback(async () => {
+    const token = getStoredAdminToken()
+    if (!token) {
+      setOrders(getSavedBookings())
+      return
+    }
+    try {
+      const serverOrders = await fetchAdminOrdersApi()
+      setOrders(serverOrders)
+    } catch {
+      // Keep current state if request fails transiently
+    }
   }, [])
 
   // --- Products ---
-  const saveProducts = useCallback((next) => {
-    setProducts(next)
-    return writeStored(STORAGE_KEYS.products, next)
+  const addProduct = useCallback(async (product) => {
+    const payload = prepareImagePayload(product, null, 'goat-meat')
+    const created = await createProductApi(payload)
+    const normalized = normalizeProduct(created)
+    setProducts((prev) => [normalized, ...prev])
+    return normalized
   }, [])
 
   const updateProduct = useCallback(
-    (id, patch) => {
-      const next = products.map((p) => (p.id === id ? { ...p, ...patch } : p))
-      return saveProducts(next)
+    async (id, patch) => {
+      const existing = products.find((p) => p.id === id)
+      const payload = prepareImagePayload(patch, existing, 'goat-meat')
+      const updated = await updateProductApi(id, payload)
+      const normalized = normalizeProduct(updated)
+      setProducts((prev) => prev.map((p) => (p.id === id ? normalized : p)))
+      return normalized
     },
-    [products, saveProducts]
+    [products]
   )
 
-  const addProduct = useCallback(
-    (product) => {
-      const slug = product.name
-        .toLowerCase()
-        .trim()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
-      const id = `${slug || 'cut'}-${Date.now().toString().slice(-4)}`
-      const newProduct = {
-        id,
-        available: true,
-        featuredOnHome: true,
-        allowedUnits: product.allowedUnits?.length ? product.allowedUnits : [product.unit || 'Kg'],
-        minQty: (product.unit || 'Kg') === 'Kg' ? 0.5 : 1,
-        step: (product.unit || 'Kg') === 'Kg' ? 0.5 : 1,
-        ...product,
-      }
-      return saveProducts([newProduct, ...products])
-    },
-    [products, saveProducts]
-  )
-
-  const deleteProduct = useCallback(
-    (id) => saveProducts(products.filter((p) => p.id !== id)),
-    [products, saveProducts]
-  )
+  const deleteProduct = useCallback(async (id) => {
+    await deleteProductApi(id)
+    setProducts((prev) => prev.filter((p) => p.id !== id))
+  }, [])
 
   // --- Gallery ---
-  const saveGallery = useCallback((next) => {
-    setGalleryItems(next)
-    return writeStored(STORAGE_KEYS.gallery, next)
+  const addGalleryItem = useCallback(async (item) => {
+    const payload = prepareImagePayload(item, null, 'shop-interior')
+    const created = await createGalleryItemApi(payload)
+    const normalized = normalizeGallery(created)
+    setGalleryItems((prev) => [normalized, ...prev])
+    return normalized
   }, [])
-
-  const addGalleryItem = useCallback(
-    (item) => {
-      const newItem = {
-        id: `gal-${Date.now()}`,
-        ...item,
-      }
-      return saveGallery([newItem, ...galleryItems])
-    },
-    [galleryItems, saveGallery]
-  )
 
   const updateGalleryItem = useCallback(
-    (id, patch) => {
-      const next = galleryItems.map((g) => (g.id === id ? { ...g, ...patch } : g))
-      return saveGallery(next)
+    async (id, patch) => {
+      const existing = galleryItems.find((g) => g.id === id)
+      const payload = prepareImagePayload(patch, existing, 'shop-interior')
+      const updated = await updateGalleryItemApi(id, payload)
+      const normalized = normalizeGallery(updated)
+      setGalleryItems((prev) => prev.map((g) => (g.id === id ? normalized : g)))
+      return normalized
     },
-    [galleryItems, saveGallery]
+    [galleryItems]
   )
 
-  const deleteGalleryItem = useCallback(
-    (id) => saveGallery(galleryItems.filter((g) => g.id !== id)),
-    [galleryItems, saveGallery]
-  )
+  const deleteGalleryItem = useCallback(async (id) => {
+    await deleteGalleryItemApi(id)
+    setGalleryItems((prev) => prev.filter((g) => g.id !== id))
+  }, [])
 
   // --- Nutrition ---
-  const saveNutrition = useCallback((next) => {
-    setNutritionItems(next)
-    return writeStored(STORAGE_KEYS.nutrition, next)
+  const addNutritionItem = useCallback(async (item) => {
+    const payload = prepareImagePayload(item, null, 'goat-meat')
+    const created = await createNutritionItemApi(payload)
+    const normalized = normalizeNutrition(created)
+    setNutritionItems((prev) => [normalized, ...prev])
+    return normalized
   }, [])
-
-  const addNutritionItem = useCallback(
-    (item) => {
-      const slug = item.name
-        .toLowerCase()
-        .trim()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
-      const newItem = {
-        id: `${slug || 'nutrition'}-${Date.now().toString().slice(-4)}`,
-        ...item,
-      }
-      return saveNutrition([newItem, ...nutritionItems])
-    },
-    [nutritionItems, saveNutrition]
-  )
 
   const updateNutritionItem = useCallback(
-    (id, patch) => {
-      const next = nutritionItems.map((n) => (n.id === id ? { ...n, ...patch } : n))
-      return saveNutrition(next)
+    async (id, patch) => {
+      const existing = nutritionItems.find((n) => n.id === id)
+      const payload = prepareImagePayload(patch, existing, 'goat-meat')
+      const updated = await updateNutritionItemApi(id, payload)
+      const normalized = normalizeNutrition(updated)
+      setNutritionItems((prev) => prev.map((n) => (n.id === id ? normalized : n)))
+      return normalized
     },
-    [nutritionItems, saveNutrition]
+    [nutritionItems]
   )
 
-  const deleteNutritionItem = useCallback(
-    (id) => saveNutrition(nutritionItems.filter((n) => n.id !== id)),
-    [nutritionItems, saveNutrition]
-  )
-
-  // --- Orders ---
-  const refreshOrders = useCallback(() => {
-    setOrders(getSavedBookings())
+  const deleteNutritionItem = useCallback(async (id) => {
+    await deleteNutritionItemApi(id)
+    setNutritionItems((prev) => prev.filter((n) => n.id !== id))
   }, [])
 
-  const saveOrders = useCallback((next) => {
-    setOrders(next)
-    return writeStored(STORAGE_KEYS.orders, next)
+  // --- Admin Orders ---
+  const addOrder = useCallback(async (payload) => {
+    const record = await createAdminOrderApi({
+      reference: payload.reference || generateBookingRef(),
+      ...payload,
+    })
+    setOrders((prev) => [record, ...prev.filter((o) => o.reference !== record.reference)])
+    return record
   }, [])
 
-  const addOrder = useCallback(
-    (payload) => {
-      const record = {
-        reference: payload.reference || generateBookingRef(),
-        createdAt: new Date().toISOString(),
-        status: payload.status || 'Pending Shop Confirmation',
-        ...payload,
-      }
-      const next = [record, ...orders].slice(0, 100)
-      saveOrders(next)
-      return record
-    },
-    [orders, saveOrders]
-  )
+  const updateOrder = useCallback(async (reference, patch) => {
+    const updated = await updateAdminOrderApi(reference, patch)
+    setOrders((prev) => prev.map((o) => (o.reference === reference ? updated : o)))
+    return updated
+  }, [])
 
-  const updateOrder = useCallback(
-    (reference, patch) => {
-      const next = orders.map((o) =>
-        o.reference === reference ? { ...o, ...patch, updatedAt: new Date().toISOString() } : o
-      )
-      return saveOrders(next)
-    },
-    [orders, saveOrders]
-  )
+  const deleteOrder = useCallback(async (reference) => {
+    await deleteAdminOrderApi(reference)
+    setOrders((prev) => prev.filter((o) => o.reference !== reference))
+  }, [])
 
-  const deleteOrder = useCallback(
-    (reference) => saveOrders(orders.filter((o) => o.reference !== reference)),
-    [orders, saveOrders]
-  )
-
-  const resetCatalogToDefaults = useCallback(() => {
-    try {
-      localStorage.removeItem(STORAGE_KEYS.products)
-      localStorage.removeItem(STORAGE_KEYS.gallery)
-      localStorage.removeItem(STORAGE_KEYS.nutrition)
-    } catch {
-      // Ignore storage error
-    }
-    setProducts(normalizeProducts(DEFAULT_PRODUCTS))
-    setGalleryItems(DEFAULT_GALLERY)
-    setNutritionItems(DEFAULT_NUTRITION)
+  const resetCatalogToDefaults = useCallback(async () => {
+    const data = await resetCatalogDefaultsApi()
+    setProducts((data.products || []).map(normalizeProduct))
+    setGalleryItems((data.galleryItems || []).map(normalizeGallery))
+    setNutritionItems((data.nutritionItems || []).map(normalizeNutrition))
   }, [])
 
   const value = useMemo(
@@ -237,6 +249,9 @@ export function StoreProvider({ children }) {
       galleryItems,
       nutritionItems,
       orders,
+      catalogLoaded,
+      dbSynced,
+      refreshCatalog,
       addProduct,
       updateProduct,
       deleteProduct,
@@ -257,6 +272,9 @@ export function StoreProvider({ children }) {
       galleryItems,
       nutritionItems,
       orders,
+      catalogLoaded,
+      dbSynced,
+      refreshCatalog,
       addProduct,
       updateProduct,
       deleteProduct,

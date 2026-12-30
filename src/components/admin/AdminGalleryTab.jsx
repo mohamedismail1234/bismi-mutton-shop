@@ -59,7 +59,7 @@ export default function AdminGalleryTab({ onNotify }) {
     }
   }
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault()
     if (!form.title.trim()) {
       setError('Please enter a title for the gallery post.')
@@ -75,20 +75,28 @@ export default function AdminGalleryTab({ onNotify }) {
       caption: form.caption.trim(),
       image: form.image.trim(),
     }
-    if (editingId) {
-      updateGalleryItem(editingId, payload)
-      onNotify(`Updated gallery post "${payload.title}".`)
-    } else {
-      addGalleryItem(payload)
-      onNotify(`Added "${payload.title}" to Gallery.`)
+    try {
+      if (editingId) {
+        await updateGalleryItem(editingId, payload)
+        onNotify(`Updated gallery post "${payload.title}".`)
+      } else {
+        await addGalleryItem(payload)
+        onNotify(`Added "${payload.title}" to Gallery.`)
+      }
+      setModalOpen(false)
+    } catch (err) {
+      setError(err.message || 'Could not save gallery post.')
     }
-    setModalOpen(false)
   }
 
-  const handleDelete = (item) => {
+  const handleDelete = async (item) => {
     if (!window.confirm(`Delete "${item.title}" from the Gallery?`)) return
-    deleteGalleryItem(item.id)
-    onNotify(`Removed "${item.title}" from Gallery.`)
+    try {
+      await deleteGalleryItem(item.id)
+      onNotify(`Removed "${item.title}" from Gallery.`)
+    } catch (err) {
+      onNotify(err.message || 'Could not delete gallery post.', 'error')
+    }
   }
 
   return (

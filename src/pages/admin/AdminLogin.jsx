@@ -169,18 +169,9 @@ export default function AdminLogin({ onLogin }) {
             </button>
 
             <div className="rounded-xl border border-gold-500/30 bg-gold-100/50 p-3 text-[11px] leading-relaxed text-ink-700">
-              {apiBase ? (
-                <>
-                  <strong className="text-forest-900">Connected Backend:</strong> Sign-in is
-                  verified by your Node.js server with live customer login tracking &amp; emails.
-                </>
-              ) : (
-                <>
-                  <strong className="text-forest-900">Server-First Auth:</strong> Uses your backend{' '}
-                  <code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code> when available, or falls
-                  back to local mode on offline static previews for {SITE_CONFIG.businessName}.
-                </>
-              )}
+              <strong className="text-forest-900">Protected Admin Access:</strong> Authorized shop
+              managers only. Changes to prices, gallery, nutrition, and orders sync live via
+              MongoDB for {SITE_CONFIG.businessName}.
             </div>
           </form>
         </div>

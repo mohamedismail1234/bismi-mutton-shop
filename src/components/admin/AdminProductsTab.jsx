@@ -30,7 +30,7 @@ export default function AdminProductsTab({ onNotify }) {
   const [form, setForm] = useState(EMPTY_FORM)
   const [uploadError, setUploadError] = useState('')
 
-  const handleQuickPriceSave = (product) => {
+  const handleQuickPriceSave = async (product) => {
     const raw = priceDrafts[product.id]
     const num = Number(raw)
     if (Number.isNaN(num) || num <= 0) {
@@ -41,13 +41,17 @@ export default function AdminProductsTab({ onNotify }) {
     if (product.priceByUnit) {
       patch.priceByUnit = { ...product.priceByUnit, [product.unit]: num }
     }
-    updateProduct(product.id, patch)
-    setPriceDrafts((prev) => {
-      const next = { ...prev }
-      delete next[product.id]
-      return next
-    })
-    onNotify(`Updated ${product.name} price to ${SITE_CONFIG.currencySymbol}${num}/${product.unit}.`)
+    try {
+      await updateProduct(product.id, patch)
+      setPriceDrafts((prev) => {
+        const next = { ...prev }
+        delete next[product.id]
+        return next
+      })
+      onNotify(`Updated ${product.name} price to ${SITE_CONFIG.currencySymbol}${num}/${product.unit}.`)
+    } catch (err) {
+      onNotify(err.message || 'Failed to update price.', 'error')
+    }
   }
 
   const openAdd = () => {
@@ -93,7 +97,7 @@ export default function AdminProductsTab({ onNotify }) {
     }
   }
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault()
     const price = Number(form.pricePerUnit)
     if (!form.name.trim() || Number.isNaN(price) || price <= 0) {
@@ -124,20 +128,28 @@ export default function AdminProductsTab({ onNotify }) {
       available: form.available,
     }
 
-    if (editingId) {
-      updateProduct(editingId, payload)
-      onNotify(`Saved changes for ${payload.name}.`)
-    } else {
-      addProduct(payload)
-      onNotify(`Added new cut: ${payload.name}.`)
+    try {
+      if (editingId) {
+        await updateProduct(editingId, payload)
+        onNotify(`Saved changes for ${payload.name}.`)
+      } else {
+        await addProduct(payload)
+        onNotify(`Added new cut: ${payload.name}.`)
+      }
+      setModalOpen(false)
+    } catch (err) {
+      setUploadError(err.message || 'Could not save meat cut.')
     }
-    setModalOpen(false)
   }
 
-  const handleDelete = (product) => {
+  const handleDelete = async (product) => {
     if (!window.confirm(`Delete "${product.name}" from the storefront and booking list?`)) return
-    deleteProduct(product.id)
-    onNotify(`Deleted ${product.name}.`)
+    try {
+      await deleteProduct(product.id)
+      onNotify(`Deleted ${product.name}.`)
+    } catch (err) {
+      onNotify(err.message || 'Could not delete meat cut.', 'error')
+    }
   }
 
   return (
@@ -237,11 +249,15 @@ export default function AdminProductsTab({ onNotify }) {
                     <td className="px-4 py-3.5">
                       <button
                         type="button"
-                        onClick={() => {
-                          updateProduct(product.id, { available: !isAvailable })
-                          onNotify(
-                            `${product.name} marked ${!isAvailable ? 'In Stock' : 'Out of Stock'}.`
-                          )
+                        onClick={async () => {
+                          try {
+                            await updateProduct(product.id, { available: !isAvailable })
+                            onNotify(
+                              `${product.name} marked ${!isAvailable ? 'In Stock' : 'Out of Stock'}.`
+                            )
+                          } catch (err) {
+                            onNotify(err.message || 'Could not update stock status.', 'error')
+                          }
                         }}
                         className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
                           isAvailable
@@ -255,11 +271,17 @@ export default function AdminProductsTab({ onNotify }) {
                     <td className="px-4 py-3.5">
                       <button
                         type="button"
-                        onClick={() => {
-                          updateProduct(product.id, { featuredOnHome: !product.featuredOnHome })
-                          onNotify(
-                            `${product.name} ${!product.featuredOnHome ? 'shown on' : 'hidden from'} Home.`
-                          )
+                        onClick={async () => {
+                          try {
+                            await updateProduct(product.id, {
+                              featuredOnHome: !product.featuredOnHome,
+                            })
+                            onNotify(
+                              `${product.name} ${!product.featuredOnHome ? 'shown on' : 'hidden from'} Home.`
+                            )
+                          } catch (err) {
+                            onNotify(err.message || 'Could not update Home visibility.', 'error')
+                          }
                         }}
                         className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
                           product.featuredOnHome
@@ -310,7 +332,7 @@ export default function AdminProductsTab({ onNotify }) {
       <AdminModal
         open={modalOpen}
         title={editingId ? 'Edit Meat Cut' : 'Add New Meat Cut'}
-        subtitle="Changes appear live on Home and Booking pages in this browser."
+        subtitle="Changes are saved to MongoDB and appear live across all customers' devices."
         onClose={() => setModalOpen(false)}
       >
         <form onSubmit={handleSave} className="space-y-4">

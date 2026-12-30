@@ -232,8 +232,8 @@ export default function BookingForm({ initialCut = null, reorderItems = null }) 
       ? await sendBookingReceivedEmail(saved)
       : { sent: false, mode: 'skipped' }
 
-    let syncedToAccount = false
-    if (isAuthenticated) {
+    let syncedToAccount = Boolean(saved.customerId)
+    if (isAuthenticated && !syncedToAccount) {
       try {
         await createCustomerOrder({
           reference: saved.reference,
@@ -254,7 +254,7 @@ export default function BookingForm({ initialCut = null, reorderItems = null }) 
         })
         syncedToAccount = true
       } catch {
-        // Non-fatal: local booking confirmation still succeeds
+        // Non-fatal: booking confirmation still succeeds
       }
     }
 

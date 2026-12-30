@@ -10,23 +10,42 @@ import {
   sendSupportTicketEmail,
 } from './emailClient.js'
 import {
+  createContactInquiry,
   createCustomer,
+  createGalleryItem,
   createLoginLog,
+  createNutritionItem,
   createOrder,
+  createProduct,
   createSupportTicket,
+  deleteGalleryItemById,
+  deleteNutritionItemById,
+  deleteOrderById,
+  deleteProductById,
   findCustomerByEmail,
   findCustomerById,
   findCustomerByMobile,
   findCustomerByProviderId,
+  findOrderById,
   findOrderByIdForCustomer,
   getDbMode,
   initDataStore,
   listAllCustomers,
+  listAllOrders,
+  listContactInquiries,
+  listGalleryItems,
   listLoginLogs,
+  listNutritionItems,
   listOrdersByCustomerId,
+  listProducts,
   listSupportTicketsByCustomerId,
+  resetCatalogDefaults,
   updateCustomerById,
+  updateGalleryItemById,
+  updateNutritionItemById,
+  updateOrderById,
   updateOrderForCustomer,
+  updateProductById,
 } from './dataStore.js'
 import {
   buildOAuthAuthUrl,
@@ -1151,6 +1170,664 @@ app.post('/api/customer/support', apiLimiter, requireCustomerAuth, async (req, r
   } catch (err) {
     console.error('[customer:support:create] error:', err)
     return res.status(500).json({ ok: false, error: 'Could not submit support request.' })
+  }
+})
+
+// ---------- Public Catalog, Guest Bookings & Contact APIs ----------
+
+function isValidImageValue(value) {
+  if (!value) return true
+  const s = String(value).trim()
+  if (s.length > 1_600_000) return false
+  return (
+    s.startsWith('data:image/') ||
+    s.startsWith('https://') ||
+    s.startsWith('http://') ||
+    s.startsWith('/')
+  )
+}
+
+function makeSlugId(prefix, label) {
+  const slug = String(label || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 40)
+  return `${slug || prefix}-${crypto.randomBytes(2).toString('hex')}`
+}
+
+function sanitizeProduct(p) {
+  return {
+    id: p.id,
+    name: p.name || '',
+    tamilName: p.tamilName || '',
+    category: p.category || 'Prime Cuts',
+    shortDescription: p.shortDescription || '',
+    unit: p.unit || 'Kg',
+    allowedUnits: Array.isArray(p.allowedUnits) && p.allowedUnits.length ? p.allowedUnits : [p.unit || 'Kg'],
+    minQty: Number(p.minQty || (p.unit === 'Kg' ? 0.5 : 1)),
+    step: Number(p.step || (p.unit === 'Kg' ? 0.5 : 1)),
+    pricePerUnit: Number(p.pricePerUnit || 0),
+    priceByUnit: p.priceByUnit && typeof p.priceByUnit === 'object' ? p.priceByUnit : { [p.unit || 'Kg']: Number(p.pricePerUnit || 0) },
+    image: p.image || '',
+    imageKey: p.imageKey || '',
+    featuredOnHome: p.featuredOnHome !== false,
+    available: p.available !== false,
+    tag: p.tag || '',
+    isPlaceholderImage: Boolean(p.isPlaceholderImage),
+    sortOrder: typeof p.sortOrder === 'number' ? p.sortOrder : 0,
+  }
+}
+
+function sanitizeGalleryItem(g) {
+  return {
+    id: g.id,
+    title: g.title || '',
+    category: g.category || 'Fresh Mutton',
+    caption: g.caption || '',
+    image: g.image || '',
+    imageKey: g.imageKey || '',
+    sortOrder: typeof g.sortOrder === 'number' ? g.sortOrder : 0,
+  }
+}
+
+function sanitizeNutritionItem(n) {
+  return {
+    id: n.id,
+    name: n.name || '',
+    category: n.category || 'Muscle Cut',
+    image: n.image || '',
+    imageKey: n.imageKey || '',
+    servingBasis: n.servingBasis || 'Per 100g, raw edible portion',
+    dataQuality: n.dataQuality || 'Approximate reference estimate',
+    overview: n.overview || '',
+    metrics: n.metrics && typeof n.metrics === 'object' ? n.metrics : {},
+    proteinInfo: n.proteinInfo || '',
+    fatInfo: n.fatInfo || '',
+    vitaminsAndMinerals: Array.isArray(n.vitaminsAndMinerals) ? n.vitaminsAndMinerals : [],
+    benefits: n.benefits || '',
+    balancedDietNote: n.balancedDietNote || '',
+    sortOrder: typeof n.sortOrder === 'number' ? n.sortOrder : 0,
+  }
+}
+
+function sanitizeAdminOrder(order) {
+  if (!order) return null
+  const estimated = Number(order.estimatedTotal ?? order.totalAmount ?? 0)
+  return {
+    orderId: order.orderId,
+    reference: order.orderId,
+    customerId: order.customerId || '',
+    customerName: order.customerName || '',
+    mobile: order.mobile || '',
+    whatsappNumber: order.whatsappNumber || '',
+    email: order.email || '',
+    source: order.source || 'Online Booking',
+    items: Array.isArray(order.items) ? order.items : [],
+    totalQuantityKg: Number(order.totalQuantityKg || 0),
+    totalSummaryText: order.totalSummaryText || '',
+    estimatedTotal: estimated,
+    confirmedTotal: order.confirmedTotal != null ? Number(order.confirmedTotal) : null,
+    totalAmount: Number(order.confirmedTotal ?? order.totalAmount ?? estimated),
+    paymentMethod: order.paymentMethod || 'Cash on Delivery / Pickup',
+    paymentStatus: order.paymentStatus || 'Pending',
+    deliveryAddress: order.deliveryAddress || '',
+    preferredDate: order.preferredDate || '',
+    preferredTime: order.preferredTime || '',
+    instructions: order.instructions || '',
+    shopNote: order.shopNote || '',
+    status: order.status || 'Pending Shop Confirmation',
+    cancelReason: order.cancelReason || '',
+    confirmedAt: order.confirmedAt || '',
+    emailNotifiedAt: order.emailNotifiedAt || '',
+    emailNotifiedStatus: order.emailNotifiedStatus || '',
+    statusHistory: Array.isArray(order.statusHistory) ? order.statusHistory : [],
+    createdAt: order.orderDate || order.createdAt || new Date().toISOString(),
+    updatedAt: order.updatedAt || order.orderDate || order.createdAt || null,
+  }
+}
+
+const ALLOWED_ADMIN_ORDER_STATUSES = new Set([
+  'Pending Shop Confirmation',
+  'Confirmed',
+  'Ready for Pickup',
+  'Completed',
+  'Order Placed',
+  'Order Confirmed',
+  'Preparing Your Order',
+  'Ready for Delivery',
+  'Out for Delivery',
+  'Delivered',
+  'Cancelled',
+])
+
+app.get('/api/catalog', apiLimiter, async (_req, res) => {
+  try {
+    const [products, galleryItems, nutritionItems] = await Promise.all([
+      listProducts(),
+      listGalleryItems(),
+      listNutritionItems(),
+    ])
+    return res.json({
+      ok: true,
+      products: products.map(sanitizeProduct),
+      galleryItems: galleryItems.map(sanitizeGalleryItem),
+      nutritionItems: nutritionItems.map(sanitizeNutritionItem),
+    })
+  } catch (err) {
+    console.error('[catalog:get] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to load catalog.' })
+  }
+})
+
+app.post('/api/orders', bookingEmailLimiter, async (req, res) => {
+  try {
+    const verified = verifyToken(extractBearerToken(req))
+    const customerId = verified?.role === 'customer' && verified.sub ? verified.sub : ''
+
+    const customerName = String(req.body?.customerName || '').trim()
+    const mobile = normalizeMobile(req.body?.mobile)
+    const whatsappNumber = String(req.body?.whatsappNumber || '').trim()
+    const email = String(req.body?.email || '').trim().toLowerCase()
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items : []
+
+    if (customerName.length < 2) {
+      return res.status(400).json({ ok: false, error: 'Customer name is required.' })
+    }
+    if (!isValidIndianMobile(mobile)) {
+      return res.status(400).json({ ok: false, error: 'Please enter a valid 10-digit mobile number.' })
+    }
+    if (email && !isValidEmail(email)) {
+      return res.status(400).json({ ok: false, error: 'Please enter a valid email address.' })
+    }
+    if (rawItems.length === 0) {
+      return res.status(400).json({ ok: false, error: 'At least one meat cut is required.' })
+    }
+
+    const items = rawItems.map((item) => {
+      const quantity = Math.max(0.1, Number(item.quantity) || 0)
+      const unitPrice = Math.max(0, Number(item.unitPrice) || 0)
+      const lineTotal = Math.round(quantity * unitPrice)
+      return {
+        productId: String(item.productId || 'custom-cut'),
+        name: String(item.name || 'Fresh Mutton Cut').trim(),
+        image:
+          typeof item.image === 'string' && !item.image.startsWith('data:') ? item.image.slice(0, 500) : '',
+        quantity,
+        unit: String(item.unit || 'Kg'),
+        unitPrice,
+        lineTotal,
+      }
+    })
+
+    const computedTotal = items.reduce((sum, i) => sum + i.lineTotal, 0)
+    const totalQuantityKg = Number(
+      items
+        .filter((i) => i.unit.toLowerCase() === 'kg')
+        .reduce((sum, i) => sum + i.quantity, 0)
+        .toFixed(2)
+    )
+    const orderId = String(req.body?.reference || generateId('BMS')).trim()
+    const now = new Date().toISOString()
+
+    const created = await createOrder({
+      orderId,
+      customerId,
+      customerName,
+      mobile,
+      whatsappNumber,
+      email,
+      source: 'Online Booking',
+      items,
+      totalQuantityKg,
+      totalSummaryText: String(req.body?.totalSummaryText || `${totalQuantityKg} Kg`),
+      totalAmount: computedTotal,
+      estimatedTotal: computedTotal,
+      confirmedTotal: null,
+      paymentMethod: String(req.body?.paymentMethod || 'Cash on Delivery / Pickup'),
+      paymentStatus: 'Pending',
+      deliveryAddress: String(req.body?.deliveryAddress || 'Store Pickup — Sethu Road, Anna Nagar, Peravurani').trim(),
+      preferredDate: String(req.body?.preferredDate || ''),
+      preferredTime: String(req.body?.preferredTime || ''),
+      instructions: String(req.body?.instructions || '').trim(),
+      shopNote: '',
+      status: 'Pending Shop Confirmation',
+      cancelReason: '',
+      confirmedAt: '',
+      emailNotifiedAt: '',
+      emailNotifiedStatus: '',
+      statusHistory: [
+        {
+          status: 'Order Placed',
+          note: 'Your fresh mutton booking request has been placed.',
+          timestamp: now,
+        },
+      ],
+      orderDate: now,
+    })
+
+    return res.status(201).json({ ok: true, order: sanitizeAdminOrder(created) })
+  } catch (err) {
+    console.error('[orders:create] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to save booking request.' })
+  }
+})
+
+app.post('/api/contact', bookingEmailLimiter, async (req, res) => {
+  try {
+    const name = String(req.body?.name || '').trim()
+    const mobile = String(req.body?.mobile || '').trim()
+    const email = String(req.body?.email || '').trim().toLowerCase()
+    const subject = String(req.body?.subject || '').trim()
+    const message = String(req.body?.message || '').trim()
+
+    if (name.length < 2 || message.length < 5) {
+      return res.status(400).json({ ok: false, error: 'Please enter your name and message.' })
+    }
+    if (email && !isValidEmail(email)) {
+      return res.status(400).json({ ok: false, error: 'Please enter a valid email address.' })
+    }
+
+    const inquiry = await createContactInquiry({
+      id: generateId('INQ'),
+      name,
+      mobile,
+      email,
+      subject,
+      message,
+    })
+
+    return res.status(201).json({ ok: true, inquiry })
+  } catch (err) {
+    console.error('[contact:create] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to save inquiry.' })
+  }
+})
+
+// ---------- Protected Admin Catalog, Orders & Inquiries APIs ----------
+
+app.post('/api/admin/products', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const name = String(req.body?.name || '').trim()
+    const pricePerUnit = Number(req.body?.pricePerUnit)
+    const image = String(req.body?.image || '').trim()
+    if (!name || Number.isNaN(pricePerUnit) || pricePerUnit <= 0) {
+      return res.status(400).json({ ok: false, error: 'Enter a valid product name and price > 0.' })
+    }
+    if (!isValidImageValue(image)) {
+      return res.status(400).json({ ok: false, error: 'Invalid or oversized product image.' })
+    }
+    const unit = String(req.body?.unit || 'Kg').trim()
+    const allowedUnits =
+      Array.isArray(req.body?.allowedUnits) && req.body.allowedUnits.length
+        ? req.body.allowedUnits
+        : [unit]
+    const created = await createProduct({
+      id: makeSlugId('cut', name),
+      name,
+      tamilName: String(req.body?.tamilName || '').trim(),
+      category: String(req.body?.category || 'Prime Cuts').trim(),
+      shortDescription: String(req.body?.shortDescription || '').trim(),
+      unit,
+      allowedUnits,
+      minQty: Number(req.body?.minQty ?? (unit === 'Kg' ? 0.5 : 1)),
+      step: Number(req.body?.step ?? (unit === 'Kg' ? 0.5 : 1)),
+      pricePerUnit,
+      priceByUnit:
+        req.body?.priceByUnit && typeof req.body.priceByUnit === 'object'
+          ? req.body.priceByUnit
+          : { [unit]: pricePerUnit },
+      image,
+      imageKey: String(req.body?.imageKey || 'goat-meat').trim(),
+      featuredOnHome: req.body?.featuredOnHome !== false,
+      available: req.body?.available !== false,
+      tag: String(req.body?.tag || '').trim(),
+      isPlaceholderImage: Boolean(req.body?.isPlaceholderImage),
+    })
+    return res.status(201).json({ ok: true, product: sanitizeProduct(created) })
+  } catch (err) {
+    console.error('[admin:products:create] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to create product.' })
+  }
+})
+
+app.put('/api/admin/products/:id', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const patch = {}
+    const fields = [
+      'name',
+      'tamilName',
+      'category',
+      'shortDescription',
+      'unit',
+      'allowedUnits',
+      'minQty',
+      'step',
+      'pricePerUnit',
+      'priceByUnit',
+      'image',
+      'imageKey',
+      'featuredOnHome',
+      'available',
+      'tag',
+      'isPlaceholderImage',
+    ]
+    for (const key of fields) {
+      if (req.body?.[key] !== undefined) patch[key] = req.body[key]
+    }
+    if (patch.pricePerUnit !== undefined) {
+      const price = Number(patch.pricePerUnit)
+      if (Number.isNaN(price) || price <= 0) {
+        return res.status(400).json({ ok: false, error: 'Price must be greater than 0.' })
+      }
+      patch.pricePerUnit = price
+    }
+    if (patch.image !== undefined && !isValidImageValue(patch.image)) {
+      return res.status(400).json({ ok: false, error: 'Invalid or oversized product image.' })
+    }
+    const updated = await updateProductById(req.params.id, patch)
+    if (!updated) {
+      return res.status(404).json({ ok: false, error: 'Product not found.' })
+    }
+    return res.json({ ok: true, product: sanitizeProduct(updated) })
+  } catch (err) {
+    console.error('[admin:products:update] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to update product.' })
+  }
+})
+
+app.delete('/api/admin/products/:id', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const removed = await deleteProductById(req.params.id)
+    if (!removed) return res.status(404).json({ ok: false, error: 'Product not found.' })
+    return res.json({ ok: true })
+  } catch (err) {
+    console.error('[admin:products:delete] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to delete product.' })
+  }
+})
+
+app.post('/api/admin/gallery', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const title = String(req.body?.title || '').trim()
+    const image = String(req.body?.image || '').trim()
+    if (!title) return res.status(400).json({ ok: false, error: 'Gallery title is required.' })
+    if (!isValidImageValue(image)) {
+      return res.status(400).json({ ok: false, error: 'Invalid or oversized gallery image.' })
+    }
+    const created = await createGalleryItem({
+      id: `gal-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      title,
+      category: String(req.body?.category || 'Fresh Mutton').trim(),
+      caption: String(req.body?.caption || '').trim(),
+      image,
+      imageKey: String(req.body?.imageKey || 'shop-interior').trim(),
+    })
+    return res.status(201).json({ ok: true, item: sanitizeGalleryItem(created) })
+  } catch (err) {
+    console.error('[admin:gallery:create] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to create gallery item.' })
+  }
+})
+
+app.put('/api/admin/gallery/:id', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const patch = {}
+    for (const key of ['title', 'category', 'caption', 'image', 'imageKey']) {
+      if (req.body?.[key] !== undefined) patch[key] = req.body[key]
+    }
+    if (patch.image !== undefined && !isValidImageValue(patch.image)) {
+      return res.status(400).json({ ok: false, error: 'Invalid or oversized gallery image.' })
+    }
+    const updated = await updateGalleryItemById(req.params.id, patch)
+    if (!updated) return res.status(404).json({ ok: false, error: 'Gallery item not found.' })
+    return res.json({ ok: true, item: sanitizeGalleryItem(updated) })
+  } catch (err) {
+    console.error('[admin:gallery:update] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to update gallery item.' })
+  }
+})
+
+app.delete('/api/admin/gallery/:id', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const removed = await deleteGalleryItemById(req.params.id)
+    if (!removed) return res.status(404).json({ ok: false, error: 'Gallery item not found.' })
+    return res.json({ ok: true })
+  } catch (err) {
+    console.error('[admin:gallery:delete] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to delete gallery item.' })
+  }
+})
+
+app.post('/api/admin/nutrition', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const name = String(req.body?.name || '').trim()
+    const image = String(req.body?.image || '').trim()
+    if (!name) return res.status(400).json({ ok: false, error: 'Nutrition guide name is required.' })
+    if (!isValidImageValue(image)) {
+      return res.status(400).json({ ok: false, error: 'Invalid or oversized image.' })
+    }
+    const created = await createNutritionItem({
+      id: makeSlugId('nutrition', name),
+      name,
+      category: String(req.body?.category || 'Muscle Cut').trim(),
+      image,
+      imageKey: String(req.body?.imageKey || 'goat-meat').trim(),
+      servingBasis: String(req.body?.servingBasis || 'Per 100g, raw edible portion').trim(),
+      dataQuality: String(req.body?.dataQuality || 'Approximate reference estimate').trim(),
+      overview: String(req.body?.overview || '').trim(),
+      metrics: req.body?.metrics && typeof req.body.metrics === 'object' ? req.body.metrics : {},
+      proteinInfo: String(req.body?.proteinInfo || '').trim(),
+      fatInfo: String(req.body?.fatInfo || '').trim(),
+      vitaminsAndMinerals: Array.isArray(req.body?.vitaminsAndMinerals)
+        ? req.body.vitaminsAndMinerals
+        : [],
+      benefits: String(req.body?.benefits || '').trim(),
+      balancedDietNote: String(req.body?.balancedDietNote || '').trim(),
+    })
+    return res.status(201).json({ ok: true, item: sanitizeNutritionItem(created) })
+  } catch (err) {
+    console.error('[admin:nutrition:create] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to create nutrition item.' })
+  }
+})
+
+app.put('/api/admin/nutrition/:id', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const patch = {}
+    const fields = [
+      'name',
+      'category',
+      'image',
+      'imageKey',
+      'servingBasis',
+      'dataQuality',
+      'overview',
+      'metrics',
+      'proteinInfo',
+      'fatInfo',
+      'vitaminsAndMinerals',
+      'benefits',
+      'balancedDietNote',
+    ]
+    for (const key of fields) {
+      if (req.body?.[key] !== undefined) patch[key] = req.body[key]
+    }
+    if (patch.image !== undefined && !isValidImageValue(patch.image)) {
+      return res.status(400).json({ ok: false, error: 'Invalid or oversized image.' })
+    }
+    const updated = await updateNutritionItemById(req.params.id, patch)
+    if (!updated) return res.status(404).json({ ok: false, error: 'Nutrition item not found.' })
+    return res.json({ ok: true, item: sanitizeNutritionItem(updated) })
+  } catch (err) {
+    console.error('[admin:nutrition:update] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to update nutrition item.' })
+  }
+})
+
+app.delete('/api/admin/nutrition/:id', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const removed = await deleteNutritionItemById(req.params.id)
+    if (!removed) return res.status(404).json({ ok: false, error: 'Nutrition item not found.' })
+    return res.json({ ok: true })
+  } catch (err) {
+    console.error('[admin:nutrition:delete] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to delete nutrition item.' })
+  }
+})
+
+app.post('/api/admin/catalog/reset', apiLimiter, requireAdminAuth, async (_req, res) => {
+  try {
+    const result = await resetCatalogDefaults()
+    return res.json({
+      ok: true,
+      products: result.products.map(sanitizeProduct),
+      galleryItems: result.galleryItems.map(sanitizeGalleryItem),
+      nutritionItems: result.nutritionItems.map(sanitizeNutritionItem),
+    })
+  } catch (err) {
+    console.error('[admin:catalog:reset] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to reset catalog defaults.' })
+  }
+})
+
+app.get('/api/admin/orders', apiLimiter, requireAdminAuth, async (_req, res) => {
+  try {
+    const orders = await listAllOrders()
+    return res.json({ ok: true, orders: orders.map(sanitizeAdminOrder) })
+  } catch (err) {
+    console.error('[admin:orders:list] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to load orders.' })
+  }
+})
+
+app.post('/api/admin/orders', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const customerName = String(req.body?.customerName || '').trim()
+    const mobile = normalizeMobile(req.body?.mobile)
+    const email = String(req.body?.email || '').trim().toLowerCase()
+    const rawItems = Array.isArray(req.body?.items) ? req.body.items : []
+    if (!customerName || !isValidIndianMobile(mobile) || rawItems.length === 0) {
+      return res.status(400).json({ ok: false, error: 'Enter valid customer name, 10-digit mobile, and items.' })
+    }
+    if (email && !isValidEmail(email)) {
+      return res.status(400).json({ ok: false, error: 'Enter a valid email address.' })
+    }
+    const items = rawItems.map((item) => {
+      const quantity = Math.max(0.1, Number(item.quantity) || 0)
+      const unitPrice = Math.max(0, Number(item.unitPrice) || 0)
+      return {
+        productId: String(item.productId || 'custom-cut'),
+        name: String(item.name || 'Fresh Mutton Cut').trim(),
+        image: '',
+        quantity,
+        unit: String(item.unit || 'Kg'),
+        unitPrice,
+        lineTotal: Math.round(quantity * unitPrice),
+      }
+    })
+    const estimatedTotal = items.reduce((sum, i) => sum + i.lineTotal, 0)
+    const confirmedTotal =
+      req.body?.confirmedTotal != null ? Number(req.body.confirmedTotal) : estimatedTotal
+    const status = ALLOWED_ADMIN_ORDER_STATUSES.has(req.body?.status)
+      ? req.body.status
+      : 'Confirmed'
+    const now = new Date().toISOString()
+
+    const created = await createOrder({
+      orderId: String(req.body?.reference || generateId('BMS')).trim(),
+      customerId: '',
+      customerName,
+      mobile,
+      whatsappNumber: String(req.body?.whatsappNumber || mobile).trim(),
+      email,
+      source: String(req.body?.source || 'Manual / Phone Order'),
+      items,
+      totalQuantityKg: Number(
+        items
+          .filter((i) => i.unit.toLowerCase() === 'kg')
+          .reduce((sum, i) => sum + i.quantity, 0)
+          .toFixed(2)
+      ),
+      totalSummaryText: String(req.body?.totalSummaryText || ''),
+      totalAmount: confirmedTotal,
+      estimatedTotal,
+      confirmedTotal,
+      paymentMethod: 'Cash on Delivery / Pickup',
+      paymentStatus: 'Pending',
+      deliveryAddress: 'Store Pickup — Sethu Road, Anna Nagar, Peravurani',
+      preferredDate: String(req.body?.preferredDate || ''),
+      preferredTime: String(req.body?.preferredTime || ''),
+      instructions: String(req.body?.instructions || '').trim(),
+      shopNote: String(req.body?.shopNote || '').trim(),
+      status,
+      confirmedAt: status === 'Confirmed' ? now : '',
+      statusHistory: [{ status, note: 'Recorded via Admin Panel.', timestamp: now }],
+      orderDate: now,
+    })
+
+    return res.status(201).json({ ok: true, order: sanitizeAdminOrder(created) })
+  } catch (err) {
+    console.error('[admin:orders:create] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to create order.' })
+  }
+})
+
+app.put('/api/admin/orders/:orderId', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const existing = await findOrderById(req.params.orderId)
+    if (!existing) return res.status(404).json({ ok: false, error: 'Order not found.' })
+
+    const patch = {}
+    if (req.body?.status !== undefined) {
+      if (!ALLOWED_ADMIN_ORDER_STATUSES.has(req.body.status)) {
+        return res.status(400).json({ ok: false, error: 'Invalid order status.' })
+      }
+      patch.status = req.body.status
+      if (req.body.status !== existing.status) {
+        const history = Array.isArray(existing.statusHistory) ? [...existing.statusHistory] : []
+        history.push({
+          status: req.body.status,
+          note: String(req.body?.shopNote || `Status updated to ${req.body.status}`).trim(),
+          timestamp: new Date().toISOString(),
+        })
+        patch.statusHistory = history
+      }
+    }
+    if (req.body?.confirmedTotal !== undefined) {
+      patch.confirmedTotal = req.body.confirmedTotal === null ? null : Number(req.body.confirmedTotal)
+      if (patch.confirmedTotal !== null) patch.totalAmount = patch.confirmedTotal
+    }
+    for (const key of ['shopNote', 'email', 'confirmedAt', 'emailNotifiedAt', 'emailNotifiedStatus']) {
+      if (req.body?.[key] !== undefined) patch[key] = String(req.body[key] || '').trim()
+    }
+    const updated = await updateOrderById(req.params.orderId, patch)
+    return res.json({ ok: true, order: sanitizeAdminOrder(updated) })
+  } catch (err) {
+    console.error('[admin:orders:update] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to update order.' })
+  }
+})
+
+app.delete('/api/admin/orders/:orderId', apiLimiter, requireAdminAuth, async (req, res) => {
+  try {
+    const removed = await deleteOrderById(req.params.orderId)
+    if (!removed) return res.status(404).json({ ok: false, error: 'Order not found.' })
+    return res.json({ ok: true })
+  } catch (err) {
+    console.error('[admin:orders:delete] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to delete order.' })
+  }
+})
+
+app.get('/api/admin/inquiries', apiLimiter, requireAdminAuth, async (_req, res) => {
+  try {
+    const inquiries = await listContactInquiries()
+    return res.json({ ok: true, inquiries })
+  } catch (err) {
+    console.error('[admin:inquiries:list] error:', err)
+    return res.status(500).json({ ok: false, error: 'Failed to load inquiries.' })
   }
 })
 

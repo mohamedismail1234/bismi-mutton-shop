@@ -82,7 +82,7 @@ export default function AdminNutritionTab({ onNotify }) {
     }
   }
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault()
     if (!form.name.trim()) {
       setError('Please enter a name for the nutrition post.')
@@ -114,20 +114,28 @@ export default function AdminNutritionTab({ onNotify }) {
       balancedDietNote: form.balancedDietNote.trim(),
     }
 
-    if (editingId) {
-      updateNutritionItem(editingId, payload)
-      onNotify(`Updated nutrition post "${payload.name}".`)
-    } else {
-      addNutritionItem(payload)
-      onNotify(`Added nutrition post "${payload.name}".`)
+    try {
+      if (editingId) {
+        await updateNutritionItem(editingId, payload)
+        onNotify(`Updated nutrition post "${payload.name}".`)
+      } else {
+        await addNutritionItem(payload)
+        onNotify(`Added nutrition post "${payload.name}".`)
+      }
+      setModalOpen(false)
+    } catch (err) {
+      setError(err.message || 'Could not save nutrition post.')
     }
-    setModalOpen(false)
   }
 
-  const handleDelete = (item) => {
+  const handleDelete = async (item) => {
     if (!window.confirm(`Delete nutrition post "${item.name}"?`)) return
-    deleteNutritionItem(item.id)
-    onNotify(`Deleted nutrition post "${item.name}".`)
+    try {
+      await deleteNutritionItem(item.id)
+      onNotify(`Deleted nutrition post "${item.name}".`)
+    } catch (err) {
+      onNotify(err.message || 'Could not delete nutrition post.', 'error')
+    }
   }
 
   return (

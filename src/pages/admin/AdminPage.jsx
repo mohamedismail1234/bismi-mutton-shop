@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   LayoutDashboard,
@@ -59,7 +59,23 @@ export default function AdminPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [toast, setToast] = useState(null)
 
-  const { products, galleryItems, nutritionItems, orders, resetCatalogToDefaults } = useStore()
+  const {
+    products,
+    galleryItems,
+    nutritionItems,
+    orders,
+    dbSynced,
+    refreshCatalog,
+    refreshOrders,
+    resetCatalogToDefaults,
+  } = useStore()
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      refreshCatalog()
+      refreshOrders()
+    }
+  }, [isAuthenticated, refreshCatalog, refreshOrders])
 
   const showToast = (message, tone = 'success') => {
     setToast({ message, tone, id: Date.now() })
@@ -91,16 +107,20 @@ export default function AdminPage() {
     setActiveTab('overview')
   }
 
-  const handleResetDefaults = () => {
+  const handleResetDefaults = async () => {
     if (
       !window.confirm(
-        'Reset Meat Prices, Gallery Posts, and Nutrition Posts back to original defaults? Your customer orders will be kept.'
+        'Reset Meat Prices, Gallery Posts, and Nutrition Posts back to original defaults in MongoDB? Your customer orders will be kept.'
       )
     ) {
       return
     }
-    resetCatalogToDefaults()
-    showToast('Catalog, gallery, and nutrition restored to defaults.')
+    try {
+      await resetCatalogToDefaults()
+      showToast('Catalog, gallery, and nutrition restored to defaults.')
+    } catch (err) {
+      showToast(err.message || 'Could not reset catalog defaults.', 'error')
+    }
   }
 
   const stats = useMemo(() => {
@@ -250,7 +270,8 @@ export default function AdminPage() {
                 {activeNav.label}
               </h1>
               <p className="mt-0.5 text-[11px] text-ink-500 hidden sm:block">
-                {SITE_CONFIG.businessName} &bull; Changes save to browser storage
+                {SITE_CONFIG.businessName} &bull;{' '}
+                {dbSynced ? 'Synced live with MongoDB' : 'Connecting to database...'}
               </p>
             </div>
           </div>
@@ -287,7 +308,7 @@ export default function AdminPage() {
                   <p className="mt-3 font-serif text-4xl font-bold text-forest-900">
                     {stats.totalOrders}
                   </p>
-                  <p className="mt-1 text-xs text-ink-500">Bookings recorded in this browser</p>
+                  <p className="mt-1 text-xs text-ink-500">Bookings saved in MongoDB</p>
                 </div>
 
                 <div className="surface-card p-5">
@@ -471,10 +492,9 @@ export default function AdminPage() {
               {/* Reset & Notice */}
               <div className="flex flex-col items-start justify-between gap-4 rounded-2xl border border-gold-500/35 bg-gold-100/50 p-5 sm:flex-row sm:items-center">
                 <p className="text-xs leading-relaxed text-ink-700">
-                  <strong className="text-forest-900">Browser-Local Admin Mode:</strong> Edits made
-                  here sync live across open tabs in this browser using <code>localStorage</code>.
-                  For shared updates across all customers&apos; devices, connect a backend database
-                  (API / Firestore / Supabase).
+                  <strong className="text-forest-900">MongoDB Cloud Storage:</strong> Meat prices,
+                  gallery photos, nutrition guides, orders, contact inquiries, and customer logins
+                  are saved directly to MongoDB and synced live across all customers&apos; devices.
                 </p>
                 <button
                   type="button"

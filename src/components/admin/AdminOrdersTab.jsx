@@ -154,7 +154,7 @@ export default function AdminOrdersTab({ onNotify }) {
         emailNotifiedAt: nowIso,
         emailNotifiedStatus: updatedOrder.status,
       }
-      updateOrder(updatedOrder.reference, patch)
+      await updateOrder(updatedOrder.reference, patch).catch(() => {})
       if (selectedOrder?.reference === updatedOrder.reference) {
         setSelectedOrder((prev) => (prev ? { ...prev, ...patch } : prev))
       }
@@ -191,9 +191,15 @@ export default function AdminOrdersTab({ onNotify }) {
     if (newStatus === 'Confirmed' && !baseOrder?.confirmedAt) {
       patch.confirmedAt = new Date().toISOString()
     }
-    updateOrder(reference, patch)
+    let updatedOrder = baseOrder ? { ...baseOrder, ...patch } : null
+    try {
+      const saved = await updateOrder(reference, patch)
+      updatedOrder = saved || updatedOrder
+    } catch (err) {
+      onNotify(err.message || 'Could not update order status.', 'error')
+      return
+    }
 
-    const updatedOrder = baseOrder ? { ...baseOrder, ...patch } : null
     if (selectedOrder?.reference === reference) {
       setSelectedOrder((prev) => (prev ? { ...prev, ...patch } : prev))
     }
@@ -224,7 +230,7 @@ export default function AdminOrdersTab({ onNotify }) {
         emailNotifiedAt: nowIso,
         emailNotifiedStatus: emailPrompt.order.status,
       }
-      updateOrder(emailPrompt.order.reference, patch)
+      await updateOrder(emailPrompt.order.reference, patch).catch(() => {})
       if (selectedOrder?.reference === emailPrompt.order.reference) {
         setSelectedOrder((prev) => (prev ? { ...prev, ...patch } : prev))
         setEmailDraft(targetEmail)
@@ -240,25 +246,24 @@ export default function AdminOrdersTab({ onNotify }) {
       return
     }
 
-    // Static mode without backend: show info so admin can use Open Email App (mailto)
     setEmailPrompt((prev) =>
       prev
         ? {
             ...prev,
-            error: 'Backend email server is not connected (VITE_API_BASE_URL is empty). Use "Open Email App" or "Copy Message".',
+            error: 'Could not send email automatically. Use "Open Email App" or "Copy Message".',
           }
         : prev
     )
   }
 
-  const handleMarkMailtoOpened = () => {
+  const handleMarkMailtoOpened = async () => {
     if (!emailPrompt) return
     const patch = {
       email: emailPrompt.to.trim() || emailPrompt.order.email,
       emailNotifiedAt: new Date().toISOString(),
       emailNotifiedStatus: emailPrompt.order.status,
     }
-    updateOrder(emailPrompt.order.reference, patch)
+    await updateOrder(emailPrompt.order.reference, patch).catch(() => {})
     if (selectedOrder?.reference === emailPrompt.order.reference) {
       setSelectedOrder((prev) => (prev ? { ...prev, ...patch } : prev))
     }
@@ -276,7 +281,7 @@ export default function AdminOrdersTab({ onNotify }) {
     }
   }
 
-  const handleSaveOrderDetails = (e) => {
+  const handleSaveOrderDetails = async (e) => {
     e.preventDefault()
     if (!selectedOrder) return
     const num = confirmedDraft === '' ? null : Number(confirmedDraft)
@@ -294,17 +299,25 @@ export default function AdminOrdersTab({ onNotify }) {
       shopNote: shopNoteDraft.trim(),
       email: cleanEmail,
     }
-    updateOrder(selectedOrder.reference, patch)
-    setSelectedOrder((prev) => (prev ? { ...prev, ...patch } : prev))
-    onNotify(`Saved details for ${selectedOrder.reference}.`)
+    try {
+      const updated = await updateOrder(selectedOrder.reference, patch)
+      setSelectedOrder((prev) => (prev ? { ...prev, ...(updated || patch) } : prev))
+      onNotify(`Saved details for ${selectedOrder.reference}.`)
+    } catch (err) {
+      onNotify(err.message || 'Could not save order update.', 'error')
+    }
   }
 
-  const handleDelete = (order) => {
+  const handleDelete = async (order) => {
     if (!window.confirm(`Delete order ${order.reference} for ${order.customerName}?`)) return
-    deleteOrder(order.reference)
-    if (selectedOrder?.reference === order.reference) setSelectedOrder(null)
-    if (emailPrompt?.order?.reference === order.reference) setEmailPrompt(null)
-    onNotify(`Deleted order ${order.reference}.`)
+    try {
+      await deleteOrder(order.reference)
+      if (selectedOrder?.reference === order.reference) setSelectedOrder(null)
+      if (emailPrompt?.order?.reference === order.reference) setEmailPrompt(null)
+      onNotify(`Deleted order ${order.reference}.`)
+    } catch (err) {
+      onNotify(err.message || 'Could not delete order.', 'error')
+    }
   }
 
   const handleManualOrder = async (e) => {
@@ -322,30 +335,36 @@ export default function AdminOrdersTab({ onNotify }) {
     }
     const unitPrice = getUnitPrice(product, manual.unit)
     const lineTotal = unitPrice * qty
-    const created = addOrder({
-      customerName: manual.customerName.trim(),
-      mobile: manual.mobile.trim(),
-      whatsappNumber: manual.mobile.trim(),
-      email: cleanEmail,
-      preferredDate: manual.preferredDate,
-      preferredTime: manual.preferredTime,
-      instructions: manual.instructions.trim(),
-      status: manual.status,
-      source: 'Manual / Phone Order',
-      items: [
-        {
-          productId: product.id,
-          name: product.name,
-          quantity: qty,
-          unit: manual.unit,
-          unitPrice,
-          lineTotal,
-        },
-      ],
-      totalSummaryText: `${qty} ${manual.unit}`,
-      estimatedTotal: lineTotal,
-      confirmedTotal: lineTotal,
-    })
+    let created
+    try {
+      created = await addOrder({
+        customerName: manual.customerName.trim(),
+        mobile: manual.mobile.trim(),
+        whatsappNumber: manual.mobile.trim(),
+        email: cleanEmail,
+        preferredDate: manual.preferredDate,
+        preferredTime: manual.preferredTime,
+        instructions: manual.instructions.trim(),
+        status: manual.status,
+        source: 'Manual / Phone Order',
+        items: [
+          {
+            productId: product.id,
+            name: product.name,
+            quantity: qty,
+            unit: manual.unit,
+            unitPrice,
+            lineTotal,
+          },
+        ],
+        totalSummaryText: `${qty} ${manual.unit}`,
+        estimatedTotal: lineTotal,
+        confirmedTotal: lineTotal,
+      })
+    } catch (err) {
+      onNotify(err.message || 'Could not add manual order.', 'error')
+      return
+    }
     setNewOrderOpen(false)
     setManual((p) => ({
       ...p,
@@ -374,9 +393,9 @@ export default function AdminOrdersTab({ onNotify }) {
         <div className="flex flex-wrap shrink-0 gap-2 lg:flex-nowrap">
           <button
             type="button"
-            onClick={() => {
-              refreshOrders()
-              onNotify('Orders refreshed.')
+            onClick={async () => {
+              await refreshOrders()
+              onNotify('Orders refreshed from MongoDB.')
             }}
             className="btn-outline whitespace-nowrap !px-3.5 !py-2 !text-xs"
           >

@@ -1,4 +1,6 @@
 import { SITE_CONFIG, buildWhatsAppUrl } from '../data/siteConfig'
+import { getApiBaseUrl } from './emailService'
+import { getStoredCustomerToken } from './apiClient'
 
 export const BOOKING_STORAGE_KEY = 'bismi_mutton_bookings_v1'
 
@@ -36,27 +38,47 @@ export function getSavedBookings() {
 }
 
 /**
- * Persists a booking request to LocalStorage.
- * Integration point: swap body with fetch('/api/bookings', { method: 'POST', ... })
- * when a backend or database is configured.
+ * Persists a booking request to MongoDB via POST /api/orders (linking customerId
+ * automatically when a customer Bearer token is present) and keeps a lightweight
+ * browser cache for the "Recent Bookings" preview card.
  */
 export async function submitBookingRequest(payload) {
-  // Simulate brief network latency for crisp UI loading state
-  await new Promise((resolve) => setTimeout(resolve, 450))
-
   const reference = generateBookingRef()
-  const record = {
+  const fallbackRecord = {
     reference,
     createdAt: new Date().toISOString(),
     status: 'Pending Shop Confirmation',
     ...payload,
   }
 
+  let record = fallbackRecord
+  try {
+    const apiBase = getApiBaseUrl()
+    const token = getStoredCustomerToken()
+    const res = await fetch(`${apiBase}/api/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ ...payload, reference }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (res.ok && data.ok && data.order) {
+      record = data.order
+    }
+  } catch {
+    // Non-fatal: still cache locally and show booking confirmation
+  }
+
   try {
     const existing = getSavedBookings()
-    localStorage.setItem(BOOKING_STORAGE_KEY, JSON.stringify([record, ...existing].slice(0, 100)))
+    localStorage.setItem(
+      BOOKING_STORAGE_KEY,
+      JSON.stringify([record, ...existing.filter((o) => o.reference !== record.reference)].slice(0, 100))
+    )
   } catch {
-    // Non-fatal: still return booking confirmation even if storage is restricted
+    // Non-fatal if storage is restricted
   }
 
   return record
