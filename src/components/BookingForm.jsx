@@ -208,25 +208,31 @@ export default function BookingForm({ initialCut = null, reorderItems = null }) 
     }
 
     setItemError('')
-    const saved = await submitBookingRequest({
-      customerName: formValues.customerName.trim(),
-      mobile: formValues.mobile.trim(),
-      whatsappNumber: formValues.whatsappNumber.trim(),
-      email: formValues.email.trim(),
-      preferredDate: formValues.preferredDate,
-      preferredTime: formValues.preferredTime,
-      instructions: formValues.instructions.trim(),
-      items: enrichedItems.map((i) => ({
-        productId: i.productId,
-        name: i.name,
-        quantity: Number(i.quantity),
-        unit: i.unit,
-        unitPrice: i.unitPrice,
-        lineTotal: i.lineTotal,
-      })),
-      totalSummaryText,
-      estimatedTotal,
-    })
+    let saved
+    try {
+      saved = await submitBookingRequest({
+        customerName: formValues.customerName.trim(),
+        mobile: formValues.mobile.trim(),
+        whatsappNumber: formValues.whatsappNumber.trim(),
+        email: formValues.email.trim(),
+        preferredDate: formValues.preferredDate,
+        preferredTime: formValues.preferredTime,
+        instructions: formValues.instructions.trim(),
+        items: enrichedItems.map((i) => ({
+          productId: i.productId,
+          name: i.name,
+          quantity: Number(i.quantity),
+          unit: i.unit,
+          unitPrice: i.unitPrice,
+          lineTotal: i.lineTotal,
+        })),
+        totalSummaryText,
+        estimatedTotal,
+      })
+    } catch (err) {
+      setItemError(err.message || 'Could not save your booking right now. Please try again.')
+      return
+    }
 
     const emailResult = saved.email
       ? await sendBookingReceivedEmail(saved)
@@ -377,7 +383,7 @@ export default function BookingForm({ initialCut = null, reorderItems = null }) 
             <div className="flex items-start gap-2.5 rounded-xl border border-gold-500/35 bg-gold-100/60 p-4 text-xs leading-relaxed text-ink-700">
               <Info className="h-4 w-4 shrink-0 mt-0.5 text-gold-600" />
               <p>
-                This is a <strong>booking request saved locally</strong> in your browser. Final cut
+                This is a <strong>booking request saved to our system</strong>. Final cut
                 availability and exact daily market price must be confirmed by{' '}
                 {SITE_CONFIG.businessName}. No online payment is collected.
               </p>

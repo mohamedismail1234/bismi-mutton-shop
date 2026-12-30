@@ -6,26 +6,17 @@ const CONTACT_STORAGE_KEY = 'bismi_contact_inquiries_v1'
  * Submits a contact inquiry to MongoDB via POST /api/contact with a local cache fallback.
  */
 export async function submitContactInquiry(payload) {
-  let inquiry = {
-    id: `INQ-${Date.now().toString().slice(-6)}`,
-    createdAt: new Date().toISOString(),
-    ...payload,
+  const apiBase = getApiBaseUrl()
+  const res = await fetch(`${apiBase}/api/contact`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok || !data.inquiry) {
+    throw new Error(data.error || `Could not submit message (HTTP ${res.status}). Please try again.`)
   }
-
-  try {
-    const apiBase = getApiBaseUrl()
-    const res = await fetch(`${apiBase}/api/contact`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-    const data = await res.json().catch(() => ({}))
-    if (res.ok && data.ok && data.inquiry) {
-      inquiry = data.inquiry
-    }
-  } catch {
-    // Non-fatal fallback
-  }
+  const inquiry = data.inquiry
 
   try {
     const raw = localStorage.getItem(CONTACT_STORAGE_KEY)

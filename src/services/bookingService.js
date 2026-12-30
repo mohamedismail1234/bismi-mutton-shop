@@ -44,32 +44,21 @@ export function getSavedBookings() {
  */
 export async function submitBookingRequest(payload) {
   const reference = generateBookingRef()
-  const fallbackRecord = {
-    reference,
-    createdAt: new Date().toISOString(),
-    status: 'Pending Shop Confirmation',
-    ...payload,
+  const apiBase = getApiBaseUrl()
+  const token = getStoredCustomerToken()
+  const res = await fetch(`${apiBase}/api/orders`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify({ ...payload, reference }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data.ok || !data.order) {
+    throw new Error(data.error || `Could not save booking (HTTP ${res.status}). Please try again.`)
   }
-
-  let record = fallbackRecord
-  try {
-    const apiBase = getApiBaseUrl()
-    const token = getStoredCustomerToken()
-    const res = await fetch(`${apiBase}/api/orders`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ ...payload, reference }),
-    })
-    const data = await res.json().catch(() => ({}))
-    if (res.ok && data.ok && data.order) {
-      record = data.order
-    }
-  } catch {
-    // Non-fatal: still cache locally and show booking confirmation
-  }
+  const record = data.order
 
   try {
     const existing = getSavedBookings()
@@ -78,7 +67,7 @@ export async function submitBookingRequest(payload) {
       JSON.stringify([record, ...existing.filter((o) => o.reference !== record.reference)].slice(0, 100))
     )
   } catch {
-    // Non-fatal if storage is restricted
+    // Non-fatal if browser storage is restricted
   }
 
   return record
