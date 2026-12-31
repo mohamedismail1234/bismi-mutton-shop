@@ -9,6 +9,26 @@ export const CUSTOMER_ORDER_STAGES = [
   'Delivered',
 ]
 
+export const ORDER_STATUS_STAGE_INDEX = {
+  'Pending Shop Confirmation': 0,
+  'Order Placed': 0,
+  Confirmed: 1,
+  'Order Confirmed': 1,
+  'Preparing Your Order': 2,
+  'Ready for Pickup': 3,
+  'Ready for Delivery': 3,
+  'Out for Delivery': 4,
+  Completed: 5,
+  Delivered: 5,
+}
+
+export const TERMINAL_COMPLETED_STATUSES = new Set(['Delivered', 'Completed'])
+
+export function getOrderStageIndex(status) {
+  const idx = ORDER_STATUS_STAGE_INDEX[status]
+  return typeof idx === 'number' ? idx : 0
+}
+
 export const SUPPORT_CATEGORIES = [
   'Order Issue',
   'Payment Issue',

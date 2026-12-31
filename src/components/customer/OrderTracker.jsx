@@ -1,5 +1,9 @@
 import { Check, XCircle, Clock } from 'lucide-react'
-import { CUSTOMER_ORDER_STAGES } from '../../services/customerService'
+import {
+  CUSTOMER_ORDER_STAGES,
+  TERMINAL_COMPLETED_STATUSES,
+  getOrderStageIndex,
+} from '../../services/customerService'
 
 export default function OrderTracker({ status, cancelReason = '' }) {
   if (status === 'Cancelled') {
@@ -18,15 +22,19 @@ export default function OrderTracker({ status, cancelReason = '' }) {
     )
   }
 
-  const currentIdx = Math.max(0, CUSTOMER_ORDER_STAGES.indexOf(status))
+  const isFinished = TERMINAL_COMPLETED_STATUSES.has(status)
+  const currentIdx = getOrderStageIndex(status)
 
   return (
     <div className="w-full overflow-x-auto pb-1">
       <ol className="flex min-w-[540px] items-start justify-between gap-2">
         {CUSTOMER_ORDER_STAGES.map((stage, idx) => {
-          const isCompleted = idx < currentIdx || (status === 'Delivered' && idx === currentIdx)
-          const isCurrent = idx === currentIdx && status !== 'Delivered'
+          const isCompleted = idx < currentIdx || (isFinished && idx === currentIdx)
+          const isCurrent = idx === currentIdx && !isFinished
           const isLast = idx === CUSTOMER_ORDER_STAGES.length - 1
+          let stageLabel = stage
+          if (idx === 3 && status === 'Ready for Pickup') stageLabel = 'Ready for Pickup'
+          if (idx === 5 && status === 'Completed') stageLabel = 'Completed'
 
           return (
             <li key={stage} className="relative flex flex-1 flex-col items-center text-center">
@@ -68,7 +76,7 @@ export default function OrderTracker({ status, cancelReason = '' }) {
                       : 'font-medium text-neutral-400'
                 }`}
               >
-                {stage}
+                {stageLabel}
               </span>
             </li>
           )

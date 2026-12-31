@@ -103,15 +103,20 @@ const TOKEN_SECRET =
 const ADMIN_TOKEN_TTL_MS = 12 * 60 * 60 * 1000 // 12 hours
 const CUSTOMER_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
 
-const ORDER_STATUS_PENDING = new Set(['Order Placed'])
+const ORDER_STATUS_PENDING = new Set(['Pending Shop Confirmation', 'Order Placed'])
 const ORDER_STATUS_PROCESSING = new Set([
+  'Confirmed',
   'Order Confirmed',
   'Preparing Your Order',
+  'Ready for Pickup',
   'Ready for Delivery',
   'Out for Delivery',
 ])
+const ORDER_STATUS_COMPLETED = new Set(['Delivered', 'Completed'])
 const CANCELLABLE_STATUSES = new Set([
+  'Pending Shop Confirmation',
   'Order Placed',
+  'Confirmed',
   'Order Confirmed',
   'Preparing Your Order',
 ])
@@ -403,7 +408,9 @@ function matchesOrderFilter(order, filter) {
   if (!normalized || normalized === 'all' || normalized === 'all orders') return true
   if (normalized === 'pending') return ORDER_STATUS_PENDING.has(order.status)
   if (normalized === 'processing') return ORDER_STATUS_PROCESSING.has(order.status)
-  if (normalized === 'delivered') return order.status === 'Delivered'
+  if (normalized === 'delivered' || normalized === 'completed') {
+    return ORDER_STATUS_COMPLETED.has(order.status)
+  }
   if (normalized === 'cancelled') return order.status === 'Cancelled'
   return order.status.toLowerCase() === normalized
 }
